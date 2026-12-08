@@ -6,6 +6,10 @@ D.species.forEach(s => { SP[s.key] = s; });
 for (const [n, m] of Object.entries(D.moves)) m.name = n;
 const BASE_KEY = {};
 D.species.forEach(s => { if (s.mega) { const b = D.species.find(x => !x.mega && x.name === s.base); if (b) BASE_KEY[s.key] = b.key; } });
+// メガ進化の切り替え（本人の指示・2026-12-08）。元の姿のキー → メガのキー一覧
+const MEGAS = {};
+Object.entries(BASE_KEY).forEach(([m, b]) => (MEGAS[b] = MEGAS[b] || []).push(m));
+const megaAlts = key => BASE_KEY[key] ? [BASE_KEY[key], ...MEGAS[BASE_KEY[key]].filter(k => k !== key)] : (MEGAS[key] || []);
 const usageOf = key => D.usage[key] || D.usage[BASE_KEY[key]] || null;
 const SORTED = D.species.slice().sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || (a.mega - b.mega) || a.key.localeCompare(b.key));
 
@@ -396,6 +400,7 @@ function monHtml(side, role) {
       <div class="extlinks"><a href="${yakkunUrl(sp)}" target="_blank" rel="noopener" title="ポケ徹（チャンピオンズ図鑑）">ポケ徹</a><a href="${pokedbUrl(sp)}" target="_blank" rel="noopener" title="バトルデータベース（シーズン${D.season}・シングル）">バトルDB</a></div></div>
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
+      ${megaAlts(side.key).length ? `<div class="megarow">${megaAlts(side.key).map(k => `<button class="megabtn ${SP[k].mega ? '' : 'back'}" data-act="megaswap" data-role="${role}" data-key="${k}" title="配分・性格・持ち物・技はそのままで姿だけ替える">${SP[k].mega ? (SP[side.key].mega ? '⇄ ' + esc(SP[k].name) : (MEGAS[side.key].length > 1 ? 'メガシンカ → ' + esc(SP[k].name) : 'メガシンカ')) : '↩ メガシンカ前に戻す'}</button>`).join('')}</div>` : ''}
       <div class="types">${sp.types.map(tchip).join('')}${restoredHtml(side, role)}</div>
       <div class="bs"><span>${sp.stats.join('-')}</span></div>
     </div>
@@ -1186,6 +1191,20 @@ function onClick(e) {
       if (pickRole === 'att') { const a = atk(), r = makeSide(key, 'att'); a.side = r.side; a.move = r.move; a.power = null; a.hits = null; }
       else state.def = makeSide(key, 'def').side;
       closeModal(); break;
+    }
+    case 'megaswap': {  // 姿だけ替える。特性はメガ後は固定、戻すときは前に使っていた特性に
+      const key = el.dataset.key, from = side.key, sp = SP[key];
+      const swap = sd => {
+        const prev = sd.preMegaAbility;
+        if (sp.mega && !SP[from].mega) sd.preMegaAbility = sd.ability;
+        sd.key = key;
+        sd.ability = !sp.mega && prev && sp.abilities.includes(prev) ? prev : sp.abilities.includes(sd.ability) ? sd.ability : defaultAbility(sp);
+        sd.grounded = grounded(sp, sd.ability) && sd.item !== 'ふうせん';
+        sd.hpNow = null; sd.restoredAt = null;
+      };
+      if (role === 'att') state.attacks.forEach(c => { if (c.side.key === from) swap(c.side); });
+      else swap(state.def);
+      break;
     }
     case 'unrestore': {  // 前回の設定をやめて初期値（バトルデータベース1位）に戻す
       if (role === 'att') { const a = atk(); a.side = newSide(a.side.key, 'att'); a.move = defaultMove(a.side.key); a.power = null; a.hits = null; }

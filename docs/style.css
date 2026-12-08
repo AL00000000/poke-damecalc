@@ -390,3 +390,8 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .onoff .seg button.on { background: #1f6feb; color: #fff; }
 .onoff .seg button.on.off { background: #6b7280; }
 .onoff .seg button:disabled { cursor: not-allowed; opacity: .7; }
+
+.megarow { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.megabtn { border: 1px solid #c084fc; background: #faf5ff; color: #7e22ce; border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; font-weight: 600; }
+.megabtn:hover { background: #f3e8ff; }
+.megabtn.back { border-color: #d0d5dd; background: #fff; color: #374151; font-weight: 400; }
