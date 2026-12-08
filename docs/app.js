@@ -514,7 +514,9 @@ function attCardHtml(i) {
   const pinch = ['もうか', 'げきりゅう', 'しんりょく', 'むしのしらせ'].includes(s.ability) ? ck('att', 'pinch', 'HP1/3以下', s.pinch) : '';
   const fixedNote = mv.fixed ? '固定ダメージ' : `${mv.cat === 'P' ? '物理' : '特殊'}${mv.contact ? '・接触' : ''}`;
   const ap = C.autoPower(mv, s, SP[s.key], state.def, SP[state.def.key]);  // 体重・素早さで決まる威力
-  const refBtn = ['エレキボール', 'ジャイロボール'].includes(a.move) ? `<button class="apref" data-act="apref" title="使用率順の各ポケモンが最速・S無振りのときの威力">参考</button>` : '';
+  // 体重で威力が決まる技（けたぐり・くさむすび・ヘビーボンバー・ヒートスタンプ）にも「参考」（本人の依頼・2026-12-08）
+  const refBtn = ['エレキボール', 'ジャイロボール'].includes(a.move) ? `<button class="apref" data-act="apref" title="使用率順の各ポケモンが最速・S無振りのときの威力">参考</button>`
+    : D.moves[a.move]?.weight ? `<button class="apref" data-act="wtref" title="使用率順の各ポケモンの体重と、それぞれへの威力・威力ごとのまとめ">参考</button>` : '';
   const apNote = ap ? `<div class="apnote ${a.power ? 'off' : ''}"><span>${a.power ? `手入力の威力${a.power}を使用中（空にすると自動：${esc(ap.note)}）` : esc(ap.note)}</span>${refBtn}</div>` : '';
   return `${monHtml(s, 'att')}
     <div class="row"><button class="pickbtn movebtn" data-act="pickmove"><span>${esc(a.move)}</span>${tchip(mv.type)}</button>
@@ -900,6 +902,30 @@ function monTile(s, cur, out) {
 }
 // 参考：エレキボール・ジャイロボールの威力を、使用率順の各ポケモンが最速（S32・↑補正）とS無振り（補正なし）のときで出す（本人の指示・2026-12-08）
 // 自分の素早さは今の配分・性格・ランクのまま。押すとそのポケモンを防御側に出す
+// 体重技の参考（本人の依頼・2026-12-08「ケタグリ草結びとか、ヘビボンとかに関しても参考ボタン…順位リストと、それらに対する威力、まとめ、一覧」）
+// 上：威力ごとのまとめ（体重の範囲と、そこに入るポケモンの画像）。下：使用率順の一覧（体重と威力）。押すとそのポケモンを防御側に出す
+function weightRefPicker(q) {
+  const a = atk(), mv = D.moves[a.move], aSp = SP[a.side.key], k = kata(q);
+  const list = SORTED.filter(s => s.rank != null && s.kg != null && (!k || kata(s.name).includes(k) || kata(s.base).includes(k)));
+  const pw = sp => C.autoPower(mv, a.side, aSp, state.def, sp).power;
+  const cls = p => (p >= 100 ? 'hi' : p <= 40 ? 'lo' : '');
+  // 威力ごとの体重の範囲
+  const ranges = mv.weight === 'target'
+    ? [[120, '200kg以上'], [100, '100〜200kg未満'], [80, '50〜100kg未満'], [60, '25〜50kg未満'], [40, '10〜25kg未満'], [20, '10kg未満']]
+    : [[120, `${r1(aSp.kg / 5)}kg以下（自分の1/5以下）`], [100, `〜${r1(aSp.kg / 4)}kg（1/4以下）`], [80, `〜${r1(aSp.kg / 3)}kg（1/3以下）`], [60, `〜${r1(aSp.kg / 2)}kg（1/2以下）`], [40, `${r1(aSp.kg / 2)}kgより重い`]];
+  const sum = ranges.map(([p, lab]) => {
+    const mons = list.filter(sp => pw(sp) === p);
+    return `<div class="wsum"><b class="wp ${cls(p)}">${p}</b><span class="wlab">${esc(lab)}</span><span class="wn">${mons.length}体</span>
+      <span class="wicons">${mons.map(sp => `<span class="wmon" data-act="setmon" data-key="${sp.key}" title="${sp.rank}位 ${esc(sp.name)}（${sp.kg}kg）・押すと防御側に出す">${sp.icon ? `<img src="icons/${sp.icon}" loading="lazy" alt="">` : esc(sp.name)}</span>`).join('')}</span></div>`;
+  }).join('');
+  const rows = list.map(sp => `<div class="srow ${sp.key === state.def.key ? 'cur' : ''}" data-act="setmon" data-key="${sp.key}" title="押すと防御側に出す">
+      <span class="srk">${sp.rank}</span>${sp.icon ? `<img src="icons/${sp.icon}" loading="lazy" alt="">` : '<span></span>'}<span class="snm">${esc(sp.name)}</span>
+      <span class="sv"><small>体重</small>${sp.kg}kg</span><span class="sv"><small>威力</small><b class="${cls(pw(sp))}">${pw(sp)}</b></span></div>`).join('');
+  const who = mv.weight === 'target' ? '相手の体重で決まる' : `自分（${esc(aSp.name)} ${aSp.kg}kg）÷相手の体重で決まる`;
+  return `<div class="sec">${esc(a.move)}の威力は${who}。数字は威力（使用率順位のあるポケモンだけ・押すと防御側に出す）</div>
+    <div class="wsums">${sum}</div><div class="srows">${rows || '<span style="color:#9ca3af">なし</span>'}</div>`;
+}
+const r1 = x => Math.round(x * 10) / 10;
 function speedRefPicker(q) {
   const a = atk(), mv = D.moves[a.move], aSp = SP[a.side.key];
   const k = kata(q);
@@ -1111,6 +1137,7 @@ function onClick(e) {
       flashEnv([{ text: `${SP[sd.key].name}のSを${r.s}にしました（${el.dataset.s}＋1・S振り${r.p}${r.natChanged ? '・性格をS↑に変更' : ''}）` }]);
       return;
     }
+    case 'wtref': pickRole = 'def'; openModal(`${atk().move}の威力（参考・使用率順）`, weightRefPicker); return;
     case 'apref': pickRole = 'def'; openModal(`${atk().move}の威力（参考・使用率順）`, speedRefPicker); return;
     case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
     case 'tobuild':
