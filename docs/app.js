@@ -23,12 +23,24 @@ function defaultAbility(sp) {
   if (u && !sp.mega && u.abilities.length && sp.abilities.includes(u.abilities[0][0])) return u.abilities[0][0];
   return sp.abilities[0] || '';
 }
+// 能力ポイントの初期値＝バトルデータベース（使用率取得アプリ）の配分1位（本人の指示・2026-12-08）。
+// 「＋余り」は振り先が分からないので入れない。データが無いポケモンだけ、攻撃側は攻撃・特攻32、防御側は無振り
+function defaultPts(key, role) {
+  const u = usageOf(key);
+  const top = u && u.spreads && u.spreads[0];
+  if (top) {
+    const pt = { H: 0, A: 0, B: 0, C: 0, D: 0, S: 0 };
+    for (const [k, v] of Object.entries(top[2])) if (k in pt && /^\d+$/.test(v)) pt[k] = Math.min(32, +v);
+    return pt;
+  }
+  return { H: 0, A: role === 'att' ? 32 : 0, B: 0, C: role === 'att' ? 32 : 0, D: 0, S: 0 };
+}
 function newSide(key, role) {
   const sp = SP[key];
   const ab = defaultAbility(sp);
   return {
     key, ability: ab, item: 'なし',
-    pt: { H: 0, A: role === 'att' ? 32 : 0, B: 0, C: role === 'att' ? 32 : 0, D: 0, S: 0 },
+    pt: defaultPts(key, role),
     nat: { A: 1, B: 1, C: 1, D: 1, S: 1 }, rank: { A: 0, B: 0, C: 0, D: 0, S: 0 },
     burn: false, charge: false, flashfire: false, pinch: false, grounded: grounded(sp, ab),
     reflect: false, lightscreen: false, hpNow: null,
