@@ -106,6 +106,7 @@ let MEM = (() => { try { return JSON.parse(localStorage.getItem(MEM_STORE)) || {
 MEM.mem = MEM.mem || {}; MEM.hist = MEM.hist || [];
 // 配分の履歴（本人の指示・2026-12-08）：攻守交代・別のポケモンへの切り替えのたびに、その時の配分を1件として種ごとに残す
 MEM.ph = MEM.ph || {};
+MEM.pend = MEM.pend || {};  // 仮メモ（型(仮)1）：ポケモンごとに [{text, cat}]。「型管理ツールに登録」で型に入れて消す
 function snapshot(side, role) {
   const list = MEM.ph[side.key] || [];
   const e = { t: Date.now(), role, pt: { ...side.pt }, nat: { ...side.nat } };
@@ -460,7 +461,7 @@ function panelHtml(side, role, sk, title) {
   // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
   const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>
-    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="tobuild" data-role="${role}" title="この配分・性格・特性・持ち物を構築ツールのパーティーに入れる">構築ツールに登録 ↗</button><button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、このポケモンの調整意図（構築ツール・型管理）に足す">調整意図としてメモ ✎</button></div></div>${rows}
+    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="toset" data-role="${role}" title="この配分・性格・特性・持ち物を型管理ツールの型にする。仮メモ（型(仮)1）もここで一緒に入る">型管理ツールに登録 ↗</button><button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、型(仮)1 に仮にメモする（型管理ツールに登録で入る）">調整意図としてメモ ✎</button></div>${pendHtml(side, role)}</div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
     <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>
     <div class="hbd" data-hbd="${sk}">${hbdHtml(side)}</div>${phHtml(side, role)}`;
@@ -759,17 +760,35 @@ async function toMemo(role, el) {
   const sp = D.moves[atk().move]?.cat === 'S';
   return sendMemo(side, text, el, '', role === 'att' ? (sp ? 'C' : 'A') : (sp ? 'HD' : 'HB'));
 }
-async function sendMemo(side, text, el, pre = '', cat = '') {
-  const nn = natName(side.nat);
-  const mon = { species: SP[side.key].name, points: { ...side.pt }, nature: nn === '補正なし' ? '' : nn, ability: side.ability, item: '' };
+// 調整意図のメモは、すぐ送らずに「型(仮)1」として手元に貯める（本人の指示・2026-12-08）。「型管理ツールに登録」で型に入れる
+function sendMemo(side, text, el, pre = '', cat = '') {
+  const list = MEM.pend[side.key] = MEM.pend[side.key] || [];
+  if (!list.some(x => x.text === text && x.cat === cat)) list.push({ text, cat });
+  localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
+  flashEnv([{ text: `${pre}${SP[side.key].name}の型(仮)1に「${cat ? cat + '：' : ''}${text}」を仮メモしました（「型管理ツールに登録」で型に入ります）` }]);
+  if (el) { el.classList.add('done'); setTimeout(() => el.classList.remove('done'), 1500); }
+  renderPanels();
+}
+function pendHtml(side, role) {
+  const list = MEM.pend[side.key] || [];
+  if (!list.length) return '';
+  return `<div class="pend"><div class="pendh">型(仮)1 の仮メモ ${list.length}件 <small>型管理ツールに登録で入る</small></div>${list.map((x, i) => `<div class="pendi">${x.cat ? `<b>${esc(x.cat)}</b>` : ''}<span>${esc(x.text)}</span><button data-act="penddel" data-role="${role}" data-i="${i}" title="この仮メモを消す">×</button></div>`).join('')}</div>`;
+}
+async function registerSet(role, el) {
+  const side = sideOf(role), sp = SP[side.key], nn = natName(side.nat);
+  Object.assign(TB, { role, card: state.cur });
+  const moves = role === 'att' ? [...new Set(state.attacks.filter(a => a.side.key === side.key).map(a => a.move))].slice(0, 4) : [];
+  const mon = { species: sp.name, points: { ...side.pt }, nature: nn === '補正なし' ? '' : nn, ability: side.ability, item: builderItem(), moves };
+  const intents = MEM.pend[side.key] || [];
   try {
-    const r = await fetch(BUILDER + '/api/intent_add', { method: 'POST', body: JSON.stringify({ mon, text, cat }) });
+    const r = await fetch(BUILDER + '/api/sets/register', { method: 'POST', body: JSON.stringify({ mon, intents }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error);
-    flashEnv([{ text: `${pre}${j.where}の調整意図の${cat || ''}欄に「${text}」を足しました${j.exact ? '' : '（配分か性格が違う型です）'}` }]);
-    if (el) { el.classList.add('done'); setTimeout(() => el.classList.remove('done'), 1500); }
+    delete MEM.pend[side.key]; localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
+    flashEnv([{ text: `型管理ツールに${sp.name}を${j.new ? '新しい型として登録' : '同じ配分・性格の型に登録'}しました${intents.length ? `（仮メモ${intents.length}件を調整意図に入れました）` : ''}` }]);
+    renderPanels();
   } catch (e) {
-    flashEnv([{ text: e.message && !/fetch/i.test(e.message) ? `メモできませんでした: ${e.message}` : '構築ツールが起動していないのでメモできませんでした' }]);
+    flashEnv([{ text: e.message && !/fetch/i.test(e.message) ? `登録できませんでした: ${e.message}` : '構築ツールのサーバーが起動していないので登録できませんでした（仮メモは残しています）' }]);
   }
 }
 function closeModal() { $('modal').hidden = true; modalRender = null; }
@@ -1002,6 +1021,8 @@ function onClick(e) {
     case 'tbmove': TB.withMove = el.checked; $('modalBody').innerHTML = tbRender(); return;
     case 'tbretry': tbLoad(); return;
     case 'tomemo': toMemo(role, el); return;
+    case 'toset': registerSet(role, el); return;
+    case 'penddel': { const sd = sideOf(role), l = MEM.pend[sd.key] || []; l.splice(+el.dataset.i, 1); if (!l.length) delete MEM.pend[sd.key]; localStorage.setItem(MEM_STORE, JSON.stringify(MEM)); renderPanels(); return; }
     case 'vsmemo': {  // 仮想敵Sの「調整意図に登録」：まだ抜いていなければ＋1に合わせてからメモ
       const sd = sideOf(vsRole), line = +el.dataset.s;
       let adj = '';
