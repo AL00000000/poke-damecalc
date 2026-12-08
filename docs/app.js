@@ -333,7 +333,7 @@ function panelHtml(side, role, sk, title) {
   // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
   const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>
-    <div class="pacts">${undo}<button class="tobuild" data-act="tobuild" data-role="${role}" title="この配分・性格・特性・持ち物を構築ツールのパーティーに入れる">構築ツールに登録 ↗</button></div>${rows}
+    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="tobuild" data-role="${role}" title="この配分・性格・特性・持ち物を構築ツールのパーティーに入れる">構築ツールに登録 ↗</button><button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、このポケモンの調整意図（構築ツール・型管理）に足す">調整意図としてメモ ✎</button></div></div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
     <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>
     <div class="hbd" data-hbd="${sk}">${hbdHtml(side)}</div>${phHtml(side, role)}`;
@@ -526,11 +526,11 @@ const tbSide = () => (TB.role === 'att' ? (state.attacks[TB.card] || atk()).side
 function builderItem() {
   const side = tbSide(), it = side.item;
   if (TB.role === 'att') {
-    const cat = D.moves[(state.attacks[TB.card] || atk()).move]?.category;
+    const cat = D.moves[(state.attacks[TB.card] || atk()).move]?.cat;
     if (it === 'でんきだま') return 'でんきだま';
-    if (it === 'choice') return cat === 'Special' ? 'こだわりメガネ' : 'こだわりハチマキ';
+    if (it === 'choice') return cat === 'S' ? 'こだわりメガネ' : 'こだわりハチマキ';
     if (it === 'x13') return 'いのちのたま';
-    if (it === 'x11') return cat === 'Special' ? 'ものしりメガネ' : 'ちからのハチマキ';
+    if (it === 'x11') return cat === 'S' ? 'ものしりメガネ' : 'ちからのハチマキ';
     return '';
   }
   return ['とつげきチョッキ', 'しんかのきせき', 'ふうせん'].includes(it) ? it : '';
@@ -576,6 +576,51 @@ async function tbPut(slot) {
     TB.done = j.ok ? `「${j.party}」の${j.slot}枠目に${j.species}を入れました` : `入れられませんでした: ${j.error}`;
   } catch (e) { TB.error = 'down'; }
   await tbLoad();
+}
+// ---- 調整意図としてメモ（本人の依頼・2026-12-08）：今の計算結果を1行にして、そのポケモンの調整意図に足す。
+// 防御側のボタン＝防御側の型に「鉢巻カイリュー（いじっぱりA32）のかみなりパンチ 45.2〜53.6% 確定3発」
+// 攻撃側のボタン＝攻撃側の型に「かみなりパンチでアシレーヌ（ずぶといH32 B20）に 45.2〜53.6% 確定3発」
+function memoItem(side, role, cat) {
+  const it = side.item;
+  if (role === 'att') return { choice: cat === 'S' ? 'メガネ' : '鉢巻', x13: '珠', x11: cat === 'S' ? '眼鏡' : '鉢巻(1.1)', でんきだま: 'でんきだま' }[it] || '';
+  return { とつげきチョッキ: 'チョッキ', しんかのきせき: '輝石', ふうせん: '風船' }[it] || '';
+}
+function memoLine(role) {
+  const a = atk(), mv = D.moves[a.move], res = runOne(a);
+  if (res.needPower || res.eff === 0) return '';
+  const d = sideForCalc(state.def), max = C.stat(SP[d.key], d, 'H'), hp = d.hpNow;
+  const pc = x => (x / max * 100).toFixed(1);
+  const ko = koText(C.dist(res.hits, hp), hp).text.replace(/ /g, '');
+  const nat = side => { const n = natName(side.nat); return n === '補正なし' ? '' : n; };
+  const rk = (side, ks) => ks.filter(k => side.rank[k]).map(k => k + (side.rank[k] > 0 ? '+' : '') + side.rank[k]).join(' ');
+  const phys = mv.cat !== 'S';
+  const as = a.side, ak = phys ? 'A' : 'C';
+  const aDesc = `${nat(as)}${ak}${as.pt[ak]}${rk(as, [ak]) ? ' ' + rk(as, [ak]) : ''}`;
+  const dKeys = ['H', phys ? 'B' : 'D'];
+  const dDesc = `${nat(d)}${dKeys.map(k => k + d.pt[k]).join(' ')}${rk(d, [dKeys[1]]) ? ' ' + rk(d, [dKeys[1]]) : ''}`;
+  const extra = [a.crit ? '急所' : '', hp < max ? `残りHP${hp}` : ''].filter(Boolean).join('・');
+  const tail = `${pc(sumMin(res.hits))}〜${pc(sumMax(res.hits))}% ${ko}${extra ? '（' + extra + '）' : ''}`;
+  if (role === 'def') return `${memoItem(as, 'att', mv.cat)}${SP[as.key].name}（${aDesc}）の${a.move} ${tail}`;
+  return `${a.move}で${memoItem(d, 'def')}${SP[d.key].name}（${dDesc}）に ${tail}`;
+}
+async function toMemo(role, el) {
+  const side = role === 'att' ? atk().side : state.def;
+  const text = memoLine(role);
+  if (!text) { flashEnv([{ text: 'ダメージが出ない計算なのでメモしませんでした' }]); return; }
+  return sendMemo(side, text, el);
+}
+async function sendMemo(side, text, el, pre = '') {
+  const nn = natName(side.nat);
+  const mon = { species: SP[side.key].name, points: { ...side.pt }, nature: nn === '補正なし' ? '' : nn, ability: side.ability, item: '' };
+  try {
+    const r = await fetch(BUILDER + '/api/intent_add', { method: 'POST', body: JSON.stringify({ mon, text }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    flashEnv([{ text: `${pre}${j.where}の調整意図に「${text}」を足しました${j.exact ? '' : '（配分か性格が違う型です）'}` }]);
+    if (el) { el.classList.add('done'); setTimeout(() => el.classList.remove('done'), 1500); }
+  } catch (e) {
+    flashEnv([{ text: e.message && !/fetch/i.test(e.message) ? `メモできませんでした: ${e.message}` : '構築ツールが起動していないのでメモできませんでした' }]);
+  }
 }
 function closeModal() { $('modal').hidden = true; modalRender = null; }
 let pickRole = 'att';
@@ -662,15 +707,22 @@ function speedLinePicker(q) {
   const body = rows.map(r => {
     let pre = '';
     if (!lined && r.s <= me) { lined = true; pre = line; }
+    // 各ラインの右に「調整意図に登録」（本人の依頼・2026-12-08「無振り67族抜きみたいな感じで」）
     const chips = r.groups.map(g => `<div class="vsg"><span class="vskind k-${esc(g.kind)}">${esc(g.kind)}</span><span class="vslbl">${esc(g.label)}</span>${g.mons.map(m => {
       const sp = SP[m.key];
       return `<span class="vsmon" title="${esc(m.name)}${m.note ? '（' + esc(m.note) + '）' : ''}">${sp && sp.icon ? `<img src="icons/${sp.icon}" alt="">` : ''}${esc(m.name)}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span>`;
-    }).join('')}</div>`).join('');
+    }).join('')}<button class="vsmemo" data-act="vsmemo" data-s="${r.s}" data-line="${esc(vsLine(g))}" title="「${esc(vsLine(g))}+${Math.max(1, me - r.s)}」のように、今のSがこのラインより何上かを${esc(SP[side.key].name)}の調整意図に足す（まだ抜いていなければ、このライン＋1にSを合わせてから）">調整意図に登録</button></div>`).join('');
     const no = r.s + 1 > maxS;
     return `${pre}<div class="vsrow ${r.s === me ? 'same' : ''} ${no ? 'unreach' : ''}" data-act="vsset" data-s="${r.s}" data-max="${maxS}" title="${no ? `最速でも ${maxS} までで届かない` : `押すと S ${r.s + 1}（このライン＋1）に合わせる`}"><b class="vss ${r.top ? 'top' : ''}">${r.s}</b><div class="vschips">${chips}</div>${r.s === me ? '<span class="vssame">同速</span>' : ''}</div>`;
   }).join('') + (lined ? '' : line);
   return `<div class="sec vshead">${esc(SPD.title)}（${esc(SPD.fetched)} 取得）　<a href="${esc(SPD.url)}" target="_blank" rel="noopener">元のページを開く ↗</a>
     <br>赤線＝今のS。行を押すとそのライン＋1に合わせる（赤字の数字＝使用率15位までのライン）</div><div class="vsrows">${body}</div>`;
+}
+// 「無振り61族」「最速100族S+2 」の形。後ろに「+3」（今のSがそのラインより何上か）を付けて調整意図に書く
+// （本人の依頼・2026-12-08「S84でバンギラスのところをクリックした場合は、無振り61族プラス3みたいな感じで」）
+function vsLine(g) {
+  const lb = g.label.trim(), kd = g.kind === '無振' ? '無振り' : g.kind;   // 早見表は「無振」表記
+  return /\s/.test(lb) ? `${kd}${lb.replace(/\s+/g, '')} ` : `${kd}${lb}`;
 }
 const fastest = side => effS({ ...side, pt: { ...side.pt, S: 32 }, nat: { ...side.nat, S: 1.1 } });
 // target 以上になる最小のS振りに合わせる。今の性格で届かないときだけ性格をS↑にする（↑だった別の能力は無補正に戻す）
@@ -797,6 +849,20 @@ function onClick(e) {
     case 'tbparty': TB.file = el.dataset.file; TB.done = ''; $('modalBody').innerHTML = tbRender(); return;
     case 'tbmove': TB.withMove = el.checked; $('modalBody').innerHTML = tbRender(); return;
     case 'tbretry': tbLoad(); return;
+    case 'tomemo': toMemo(role, el); return;
+    case 'vsmemo': {  // 仮想敵Sの「調整意図に登録」：まだ抜いていなければ＋1に合わせてからメモ
+      const sd = sideOf(vsRole), line = +el.dataset.s;
+      let adj = '';
+      if (effS(sd) <= line) {
+        const r = setSpeedTo(sd, line + 1);
+        if (!r.ok) { el.textContent = `✕ 最速でも${r.max}`; return; }
+        if (vsRole === 'att') syncSame();
+        adj = `Sを${r.s}にして（S振り${r.p}${r.natChanged ? '・性格をS↑に変更' : ''}）`;
+      }
+      closeModal(); render();
+      sendMemo(sd, `${el.dataset.line}+${effS(sd) - line}`, null, adj);
+      return;
+    }
     case 'tbput': tbPut(+el.dataset.i); return;
     case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker, true, { x: e.clientX, y: e.clientY }); return;
     case 'setmon': {

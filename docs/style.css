@@ -257,6 +257,11 @@ select.sel { width: 100%; border: 1px solid #d0d5dd; background: #fff; border-ra
 /* 配分パネル上のボタン（元に戻す・構築ツールに登録）と 0/32 */
 .pacts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .pacts .tobuild { margin-left: 0; padding: 3px 8px; }
+/* 「構築ツールに登録」の右に「調整意図としてメモ」（本人の依頼・2026-12-08） */
+.tbrow { display: flex; gap: 4px; }
+.tbrow .tobuild { flex: 1; }
+.tomemo { flex: 1; border: 1px solid #2ea043; color: #1a7f37; background: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.tomemo:hover, .tomemo.done { background: #2ea043; color: #fff; }
 .pundo { border: 2px solid #f5a524; background: #fff4d6; color: #8a4b00; border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 800; cursor: pointer; }
 .pundo:hover { background: #ffe8b0; }
 /* 0/32 は数字の表示と見分けがつかなかったので、青いボタンにする（本人の指摘・2026-12-08） */
@@ -295,6 +300,8 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .vss { font-family: monospace; font-size: 16px; text-align: right; }
 .vss.top { color: #d92d20; }
 .vschips { display: flex; flex-direction: column; gap: 3px; }
+.vsmemo { margin-left: auto; border: 1px solid #2ea043; color: #1a7f37; background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.vsmemo:hover { background: #2ea043; color: #fff; }
 .vsg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
 .vskind { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; background: #eef4ff; color: #1f4f9e; }
 .vskind.k-準速 { background: #e6f6fb; color: #0e7490; }
