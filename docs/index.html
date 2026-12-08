@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ダメージ計算</title>
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<header class="top">
+  <div class="brand">ダメージ計算 <small>対戦外の検討用</small></div>
+  <div class="meta" id="meta"></div>
+</header>
+
+<main>
+  <div class="tabs" id="tabs"></div>
+
+  <div class="cards">
+    <section class="card att" id="attCard"></section>
+    <button class="swap" id="swap" title="攻撃側と防御側を入れ替え">⇆</button>
+    <section class="card def" id="defCard"></section>
+  </div>
+
+  <div class="env">
+    <select id="weather">
+      <option value="">天候なし</option><option value="sun">はれ</option><option value="rain">あめ</option>
+      <option value="sand">すなあらし</option><option value="snow">ゆき</option>
+    </select>
+    <select id="field">
+      <option value="">フィールドなし</option><option value="electric">エレキフィールド</option>
+      <option value="grassy">グラスフィールド</option><option value="psychic">サイコフィールド</option>
+      <option value="misty">ミストフィールド</option>
+    </select>
+    <button class="ghost" id="reset">全部リセット</button>
+  </div>
+  <div class="spacer"></div>
+</main>
+
+<div class="result" id="result"></div>
+
+<div class="modal" id="modal" hidden>
+  <div class="sheet">
+    <div class="sheet-head">
+      <b id="modalTitle"></b>
+      <input id="modalSearch" type="search" placeholder="検索（ひらがな可）" autocomplete="off">
+      <button class="x" id="modalClose">×</button>
+    </div>
+    <div class="sheet-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script src="data.js?v=1"></script>
+<script src="calc.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

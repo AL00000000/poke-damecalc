@@ -1,0 +1,405 @@
+'use strict';
+// 画面。状態 state を持ち、変わるたびに描き直す（スライダーを動かしている間だけは数字と結果だけ書き換える）。
+const D = window.DATA;
+const SP = {};
+D.species.forEach(s => { SP[s.key] = s; });
+for (const [n, m] of Object.entries(D.moves)) m.name = n;
+const BASE_KEY = {};
+D.species.forEach(s => { if (s.mega) { const b = D.species.find(x => !x.mega && x.name === s.base); if (b) BASE_KEY[s.key] = b.key; } });
+const usageOf = key => D.usage[key] || D.usage[BASE_KEY[key]] || null;
+const SORTED = D.species.slice().sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || (a.mega - b.mega) || a.key.localeCompare(b.key));
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const kata = s => String(s || '').replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60)).replace(/\s/g, '').toLowerCase();
+const tchip = t => `<span class="t" style="background:${C.TYPE_COLOR[t]}">${C.TYPE_JA[t]}</span>`;
+const STAT_JA = { H: 'HP', A: '攻撃', B: '防御', C: '特攻', D: '特防', S: '素早さ' };
+const STORE = 'poke-damecalc-v1';
+
+// ------------------------------------------------------------ 状態
+function grounded(sp, ability) { return !sp.types.includes('Flying') && ability !== 'ふゆう'; }
+function defaultAbility(sp) {
+  const u = usageOf(sp.key);
+  if (u && !sp.mega && u.abilities.length && sp.abilities.includes(u.abilities[0][0])) return u.abilities[0][0];
+  return sp.abilities[0] || '';
+}
+function newSide(key, role) {
+  const sp = SP[key];
+  const ab = defaultAbility(sp);
+  return {
+    key, ability: ab, item: 'なし',
+    pt: { H: 0, A: role === 'att' ? 32 : 0, B: 0, C: role === 'att' ? 32 : 0, D: 0, S: 0 },
+    nat: { A: 1, B: 1, C: 1, D: 1, S: 1 }, rank: { A: 0, B: 0, C: 0, D: 0, S: 0 },
+    burn: false, charge: false, flashfire: false, pinch: false, grounded: grounded(sp, ab),
+    reflect: false, lightscreen: false, hpNow: null,
+  };
+}
+function learnable(key) {
+  const sp = SP[key];
+  const set = new Set(sp.moves);
+  const u = usageOf(key);
+  if (u) u.moves.forEach(([n]) => { if (D.moves[n]) set.add(n); });
+  return set;
+}
+function defaultMove(key) {
+  const u = usageOf(key);
+  if (u) for (const [n] of u.moves) if (D.moves[n] && !D.moves[n].var) return n;
+  const sp = SP[key];
+  let best = null, bv = -1;
+  for (const n of learnable(key)) {
+    const m = D.moves[n]; if (m.var) continue;
+    const v = m.power * (sp.types.includes(m.type) ? 1.5 : 1);
+    if (v > bv) { bv = v; best = n; }
+  }
+  return best || Object.keys(D.moves)[0];
+}
+function newAttack(key) { return { side: newSide(key, 'att'), move: defaultMove(key), power: null, hits: null, crit: false }; }
+
+let state;
+function initState() {
+  const a = SORTED[0].key, d = SORTED[1].key;
+  return { attacks: [newAttack(a)], cur: 0, def: newSide(d, 'def'), weather: '', field: '' };
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s && s.attacks?.length && SP[s.def?.key] && s.attacks.every(x => SP[x.side?.key] && D.moves[x.move])) return s;
+  } catch (e) { /* 壊れていたら初期化 */ }
+  return initState();
+}
+const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+state = load();
+const atk = () => state.attacks[state.cur];
+
+// 使用率の型を入れる
+function applyTemplate(side) {
+  const sp = SP[side.key];
+  const u = usageOf(side.key);
+  if (!u) return false;
+  side.nat = { A: 1, B: 1, C: 1, D: 1, S: 1 };
+  const nt = u.natures[0] && C.NATURES[u.natures[0][0]];
+  if (nt) { side.nat[nt[0]] = 1.1; side.nat[nt[1]] = 0.9; }
+  const sp0 = u.spreads[0];
+  if (sp0) {
+    side.pt = { H: 0, A: 0, B: 0, C: 0, D: 0, S: 0 };
+    for (const [k, v] of Object.entries(sp0[2])) if (side.pt[k] !== undefined && /^\d+$/.test(v)) side.pt[k] = Math.min(32, +v);
+  }
+  if (!sp.mega && u.abilities[0] && sp.abilities.includes(u.abilities[0][0])) side.ability = u.abilities[0][0];
+  const it = u.items.find(([n]) => !n.endsWith('ナイト') && !/ナイト[ＸＹＺ]$/.test(n));
+  side.item = it ? it[0] : 'なし';
+  side.grounded = grounded(sp, side.ability) && side.item !== 'ふうせん';
+  return true;
+}
+
+// ------------------------------------------------------------ 計算
+function sideForCalc(side) {
+  const sp = SP[side.key];
+  const max = C.stat(sp, side, 'H');
+  const hpNow = side.hpNow == null ? max : Math.max(1, Math.min(max, side.hpNow));
+  return { ...side, hpNow, hpPct: side.pinch ? 33 : 100 };
+}
+function runOne(a) {
+  const mv = D.moves[a.move];
+  const env = { weather: state.weather, field: state.field };
+  return C.calc(sideForCalc(a.side), SP[a.side.key], sideForCalc(state.def), SP[state.def.key], mv,
+    { power: a.power, hits: a.hits, crit: a.crit }, env);
+}
+function koText(one, hp) {
+  const r = C.nko(one, hp);
+  if (!r.n) return { text: '10発でも落ちない', sure: false };
+  if (r.p >= 1 - 1e-12) return { text: `確定 ${r.n} 発`, sure: true, n: r.n };
+  return { text: `乱数 ${r.n} 発 (${(r.p * 100).toFixed(1)}%)`, sure: false, n: r.n };
+}
+const sumMin = hits => hits.reduce((s, h) => s + h[0], 0);
+const sumMax = hits => hits.reduce((s, h) => s + h[15], 0);
+
+// ------------------------------------------------------------ 描画
+function render() {
+  renderTabs();
+  $('attCard').innerHTML = attCardHtml();
+  $('defCard').innerHTML = defCardHtml();
+  $('weather').value = state.weather;
+  $('field').value = state.field;
+  $('meta').textContent = `使用率: シーズン${D.season}・シングル（${D.dataDate || '-'}）`;
+  renderResult();
+  save();
+}
+function renderTabs() {
+  const t = state.attacks.map((a, i) => `<button data-act="tab" data-i="${i}" class="${i === state.cur ? 'on' : ''}">${i + 1}：${esc(a.move)}</button>`).join('');
+  $('tabs').innerHTML = `<button class="pm" data-act="tabdel" title="この攻撃を消す">−</button>${t}<button class="pm" data-act="tabadd" title="攻撃を足す（合計で何発か見る）">＋</button>`;
+}
+function monHtml(side, role) {
+  const sp = SP[side.key];
+  const u = usageOf(side.key);
+  return `<div class="mon">
+    <div>${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}
+      <button class="tmpl" data-act="tmpl" data-role="${role}" title="使用率1位の性格・振り・特性・持ち物を入れる" ${u ? '' : 'disabled'}>型を入れる</button></div>
+    <div>
+      <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
+      <div class="types">${sp.types.map(tchip).join('')}</div>
+      <div class="bs">${sp.stats.join('-')}</div>
+    </div>
+  </div>`;
+}
+function statHtml(side, s, role) {
+  const sp = SP[side.key];
+  const v = C.stat(sp, side, s);
+  const nat = s === 'H' ? '' : `<div class="natrow">${[0.9, 1, 1.1].map(m => `<button class="nb ${side.nat[s] === m ? 'on' : ''}" data-act="nat" data-role="${role}" data-s="${s}" data-m="${m}">x${m.toFixed(1)}</button>`).join('')}
+    <div class="rank">ランク <button data-act="rank" data-role="${role}" data-s="${s}" data-d="-1">−</button><b>${side.rank[s] > 0 ? '+' : ''}${side.rank[s]}</b><button data-act="rank" data-role="${role}" data-s="${s}" data-d="1">＋</button></div></div>`;
+  return `<div class="stat">
+    <div class="lbl">${STAT_JA[s]}　<span id="v-${role}-${s}">${v} (${side.pt[s]})</span></div>
+    <div class="slider"><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
+      <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}">
+      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button></div>${nat}</div>`;
+}
+function abilityHtml(side, role) {
+  const sp = SP[side.key];
+  const u = usageOf(side.key);
+  const rate = n => { const r = u && !sp.mega && u.abilities.find(x => x[0] === n); return r ? `（${r[1]}%）` : ''; };
+  return `<select class="sel" data-act="ability" data-role="${role}">${sp.abilities.map(n => `<option value="${esc(n)}" ${n === side.ability ? 'selected' : ''}>特性：${esc(n)}${rate(n)}</option>`).join('')}</select>`;
+}
+function itemHtml(side, role) {
+  const u = usageOf(side.key);
+  const pool = role === 'att' ? C.ATK_ITEMS : C.DEF_ITEMS;
+  const used = u ? u.items.filter(([n]) => !/ナイト[ＸＹＺ]?$/.test(n)) : [];
+  const usedNames = new Set(used.map(x => x[0]));
+  const opt = (n, label) => `<option value="${esc(n)}" ${n === side.item ? 'selected' : ''}>${esc(label || n)}</option>`;
+  const others = pool.filter(n => !usedNames.has(n));
+  return `<select class="sel" data-act="item" data-role="${role}">${opt('なし', '持ち物：なし')}
+    ${used.length ? `<optgroup label="このポケモンの採用率順">${used.map(([n, r]) => opt(n, `${n}（${r}%）`)).join('')}</optgroup>` : ''}
+    <optgroup label="計算に効く持ち物">${others.map(n => opt(n)).join('')}</optgroup>
+    ${!pool.includes(side.item) && !usedNames.has(side.item) && side.item !== 'なし' ? opt(side.item) : ''}</select>`;
+}
+function ck(role, key, label, on) { return `<label class="ck"><input type="checkbox" data-act="ck" data-role="${role}" data-k="${key}" ${on ? 'checked' : ''}>${label}</label>`; }
+
+function attCardHtml() {
+  const a = atk(), s = a.side, mv = D.moves[a.move];
+  const key = mv.sp === 'bodypress' ? 'B' : mv.cat === 'P' ? 'A' : 'C';
+  const hitsSel = mv.hitRange && mv.hitRange[0] !== mv.hitRange[1]
+    ? `<label>回数 <select data-act="hits">${Array.from({ length: mv.hitRange[1] - mv.hitRange[0] + 1 }, (_, i) => mv.hitRange[0] + i).map(n => `<option ${n === (a.hits || mv.hits) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : '';
+  const pinch = ['もうか', 'げきりゅう', 'しんりょく', 'むしのしらせ'].includes(s.ability) ? ck('att', 'pinch', 'HP1/3以下', s.pinch) : '';
+  const fixedNote = mv.fixed ? '固定ダメージ' : `${mv.cat === 'P' ? '物理' : '特殊'}${mv.contact ? '・接触' : ''}`;
+  return `${monHtml(s, 'att')}
+    <div class="row"><button class="pickbtn movebtn" data-act="pickmove"><span>${esc(a.move)}</span>${tchip(mv.type)}</button>
+      <div class="moveinfo"><label class="ck"><input type="checkbox" data-act="crit" ${a.crit || mv.crit ? 'checked' : ''} ${mv.crit ? 'disabled' : ''}>急所</label>
+        ${hitsSel}<span>${fixedNote} | 威力 <input type="number" min="0" max="999" data-act="power" value="${a.power ?? (mv.power || '')}" class="${mv.var && !a.power && !mv.weight && !mv.fixed ? 'need' : ''}" placeholder="${mv.weight ? '体重' : mv.fixed ? '-' : '入力'}"></span></div></div>
+    ${statHtml(s, key, 'att')}
+    ${abilityHtml(s, 'att')}
+    ${itemHtml(s, 'att')}
+    <div class="checks">${ck('att', 'burn', 'やけど', s.burn)}${ck('att', 'charge', 'じゅうでん', s.charge)}${ck('att', 'flashfire', 'もらいび', s.flashfire)}${ck('att', 'grounded', '地面にいる', s.grounded)}${pinch}</div>`;
+}
+function defCardHtml() {
+  const d = state.def, a = atk(), mv = D.moves[a.move];
+  const key = (mv.cat === 'P' || mv.sp === 'psyshock') ? 'B' : 'D';
+  const max = C.stat(SP[d.key], d, 'H');
+  return `${monHtml(d, 'def')}
+    ${statHtml(d, 'H', 'def')}
+    <div class="hpnow">残りHP <input type="number" min="1" max="${max}" data-act="hpnow" value="${d.hpNow ?? ''}" placeholder="${max}（満タン）"> / ${max}</div>
+    ${statHtml(d, key, 'def')}
+    ${abilityHtml(d, 'def')}
+    ${itemHtml(d, 'def')}
+    <div class="checks">${ck('def', 'reflect', 'リフレクター', d.reflect)}${ck('def', 'lightscreen', 'ひかりのかべ', d.lightscreen)}${ck('def', 'grounded', '地面にいる', d.grounded)}</div>`;
+}
+
+function barHtml(lo, hi, hp, ko) {
+  const p = x => Math.min(100, x / hp * 100);
+  return `<div class="bar ${ko ? 'ko' : ''}"><div class="lo" style="width:${p(lo)}%"></div><div class="hi" style="left:${p(lo)}%;width:${Math.max(0, p(hi) - p(lo))}%"></div></div>`;
+}
+function renderResult() {
+  const d = sideForCalc(state.def);
+  const max = C.stat(SP[d.key], d, 'H'), hp = d.hpNow;
+  const res = runOne(atk());
+  const lo = sumMin(res.hits), hi = sumMax(res.hits);
+  const pct = x => (x / max * 100).toFixed(1);
+  let ko = { text: '' };
+  if (res.needPower) ko = { text: '威力を入れてください' };
+  else if (res.eff === 0) ko = { text: res.notes[0] || '効果なし' };
+  else ko = koText(C.dist(res.hits, hp), hp);
+  let total = '';
+  if (state.attacks.length > 1) {
+    let all = new Map([[0, 1]]), tlo = 0, thi = 0;
+    for (const a of state.attacks) {
+      const r = runOne(a);
+      all = C.conv(all, C.dist(r.hits, hp), hp);
+      tlo += sumMin(r.hits); thi += sumMax(r.hits);
+    }
+    const p = all.get(hp) || 0;
+    const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `${(p * 100).toFixed(1)}%で落ちる` : '落ちない';
+    total = `<div class="total">${state.attacks.length}つを1回ずつ当てた合計：<b>${tlo}〜${thi}</b> (${pct(tlo)}〜${pct(thi)}%) → <b>${kt}</b></div>`;
+  }
+  const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
+  $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
+    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}<span class="more">詳細 ⌃</span>`;
+}
+
+// ------------------------------------------------------------ 詳細
+function openDetail() {
+  const d = sideForCalc(state.def), dsp = SP[d.key];
+  const max = C.stat(dsp, d, 'H'), hp = d.hpNow;
+  const body = state.attacks.map((a, i) => {
+    const r = runOne(a), mv = D.moves[a.move], asp = SP[a.side.key];
+    const lo = sumMin(r.hits), hi = sumMax(r.hits);
+    const key = mv.sp === 'bodypress' ? 'B' : mv.cat === 'P' ? 'A' : 'C';
+    const dkey = (mv.cat === 'P' || mv.sp === 'psyshock') ? 'B' : 'D';
+    const ko = r.eff === 0 || r.needPower ? '' : koText(C.dist(r.hits, hp), hp).text;
+    const chips = r.notes.map(n => `<span class="chip ${/×0\.|無効|なし/.test(n) ? 'dn' : ''}">${esc(n)}</span>`).join('');
+    const rolls = r.hits.map((h, k) => `${r.hits.length > 1 ? `<div style="font-size:12px;color:#6b7280;margin-top:4px">${k + 1}発目</div>` : ''}<div class="rolls">${h.map((v, j) => `<div><i>${j + 1}</i>${v}</div>`).join('')}</div>`).join('');
+    return `<div class="det"><h4>${i + 1}：${esc(a.move)}</h4>
+      <div class="vs"><span>${esc(asp.name)}　${STAT_JA[key]} ${C.stat(asp, a.side, key)} (${a.side.pt[key]})${r.atk ? ` → 補正後 ${r.atk}` : ''}　威力 ${r.power || '-'}</span>
+      <span>${esc(dsp.name)}　HP ${max} (${state.def.pt.H})　${STAT_JA[dkey]} ${C.stat(dsp, state.def, dkey)} (${state.def.pt[dkey]})${r.def ? ` → 補正後 ${r.def}` : ''}</span></div>
+      <div style="margin-top:8px">${barHtml(lo, hi, hp, false)}</div>
+      <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${(lo / max * 100).toFixed(1)}〜${(hi / max * 100).toFixed(1)}%)</span><span class="ko">${ko}</span></div>
+      <div class="chips">${chips}</div>${rolls}</div>`;
+  }).join('');
+  openModal('詳細', () => body, false);
+}
+
+// ------------------------------------------------------------ 選択の窓
+let modalRender = null;
+function openModal(title, fn, searchable = true) {
+  $('modalTitle').textContent = title;
+  $('modalSearch').value = '';
+  $('modalSearch').style.visibility = searchable ? 'visible' : 'hidden';
+  modalRender = fn;
+  $('modalBody').innerHTML = fn('');
+  $('modal').hidden = false;
+  $('modalBody').scrollTop = 0;
+  if (searchable) setTimeout(() => $('modalSearch').focus(), 0);
+}
+function closeModal() { $('modal').hidden = true; modalRender = null; }
+let pickRole = 'att';
+
+function monTile(s, cur) {
+  return `<div class="tile ${s.key === cur ? 'cur' : ''}" data-act="setmon" data-key="${s.key}" title="${esc(s.name)}">
+    ${s.rank && !s.mega ? `<span class="rk">${s.rank}</span>` : ''}
+    ${s.icon ? `<img src="icons/${s.icon}" loading="lazy" alt="">` : '<div style="height:52px"></div>'}<div class="nm">${esc(s.name)}</div></div>`;
+}
+function monPicker(q) {
+  const cur = pickRole === 'att' ? atk().side.key : state.def.key;
+  const k = kata(q);
+  const hit = s => !k || kata(s.name).includes(k) || kata(s.base).includes(k);
+  const ranked = SORTED.filter(s => s.rank && hit(s));
+  const rest = SORTED.filter(s => !s.rank && hit(s));
+  return `${ranked.length ? `<div class="sec">使用率順（シーズン${D.season}・シングル。メガは元の姿の隣）</div><div class="grid">${ranked.map(s => monTile(s, cur)).join('')}</div>` : ''}
+    ${rest.length ? `<div class="sec">使用率に入っていないポケモン（図鑑順）</div><div class="grid">${rest.map(s => monTile(s, cur)).join('')}</div>` : ''}
+    ${!ranked.length && !rest.length ? '<div class="sec">見つかりません</div>' : ''}`;
+}
+
+let showAllMoves = false;
+function moveTile(n, rate) {
+  const m = D.moves[n];
+  const pw = m.var ? (m.weight ? '体重' : m.fixed ? '固定' : '変動') : m.power;
+  return `<div class="mtile ${m.var ? 'var' : ''}" style="border-left-color:${C.TYPE_COLOR[m.type]}" data-act="setmove" data-name="${esc(n)}">
+    <div class="nm">${esc(n)}</div><div class="sb"><span>${C.TYPE_JA[m.type]}</span><span>${m.cat === 'P' ? '物理' : '特殊'}</span><span>${pw}</span>${rate != null ? `<span class="rt">${rate}%</span>` : ''}</div></div>`;
+}
+function movePicker(q) {
+  const key = atk().side.key;
+  const k = kata(q);
+  const hit = n => !k || kata(n).includes(k);
+  const u = usageOf(key);
+  const used = u ? u.moves.filter(([n]) => D.moves[n]) : [];
+  const usedSet = new Set(used.map(x => x[0]));
+  const pool = showAllMoves ? Object.keys(D.moves) : [...learnable(key)];
+  const rest = pool.filter(n => !usedSet.has(n) && hit(n));
+  const cols = C.TYPES.map(t => {
+    const ms = rest.filter(n => D.moves[n].type === t)
+      .sort((a, b) => (D.moves[b].var || 0) - (D.moves[a].var || 0) || D.moves[b].power - D.moves[a].power || a.localeCompare(b));
+    return ms.length ? `<div class="tcol"><div class="head">${tchip(t)}</div>${ms.map(n => moveTile(n)).join('')}</div>` : '';
+  }).join('');
+  const u2 = used.filter(([n]) => hit(n));
+  return `${u2.length ? `<div class="sec">使用率順（このポケモンの採用率）</div><div class="mgrid">${u2.map(([n, r]) => moveTile(n, r)).join('')}</div>` : ''}
+    <div class="sec">${u ? 'それ以外' : '覚える技'}（タイプ別・同じタイプは縦に威力順。＊＝威力が状況で決まる技で、各列の上）
+      <label class="ck" style="font-weight:400;margin-left:12px"><input type="checkbox" data-act="allmoves" ${showAllMoves ? 'checked' : ''}>覚えない技も出す</label></div>
+    <div class="tcols">${cols || '<span style="color:#9ca3af">なし</span>'}</div>`;
+}
+
+// ------------------------------------------------------------ 操作
+const sideOf = role => (role === 'att' ? atk().side : state.def);
+function onClick(e) {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, role = el.dataset.role;
+  const side = role ? sideOf(role) : null;
+  switch (act) {
+    case 'tab': state.cur = +el.dataset.i; break;
+    case 'tabadd': {
+      const a = atk();
+      state.attacks.push(JSON.parse(JSON.stringify(a)));
+      state.cur = state.attacks.length - 1; break;
+    }
+    case 'tabdel':
+      if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = Math.max(0, state.cur - 1); }
+      break;
+    case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
+    case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker); return;
+    case 'setmon': {
+      const key = el.dataset.key;
+      if (pickRole === 'att') { const a = atk(); a.side = newSide(key, 'att'); a.move = defaultMove(key); a.power = null; a.hits = null; }
+      else state.def = newSide(key, 'def');
+      closeModal(); break;
+    }
+    case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
+    case 'allmoves': showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
+    case 'tmpl': applyTemplate(side); break;
+    case 'pt': side.pt[el.dataset.s] = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d)); break;
+    case 'nat': {
+      const s = el.dataset.s, m = +el.dataset.m;
+      side.nat[s] = m;
+      // 性格は上げる1つ・下げる1つ。同じ向きの別の能力は戻す
+      if (m !== 1) for (const k of ['A', 'B', 'C', 'D', 'S']) if (k !== s && side.nat[k] === m) side.nat[k] = 1;
+      break;
+    }
+    case 'rank': side.rank[el.dataset.s] = Math.max(-6, Math.min(6, side.rank[el.dataset.s] + +el.dataset.d)); break;
+    case 'ck': return; // change で処理
+    case 'crit': return;
+    default: return;
+  }
+  render();
+}
+function onChange(e) {
+  const el = e.target, act = el.dataset.act, role = el.dataset.role;
+  const side = role ? sideOf(role) : null;
+  if (act === 'ability') { side.ability = el.value; side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん'; }
+  else if (act === 'item') { side.item = el.value; side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん'; }
+  else if (act === 'ck') side[el.dataset.k] = el.checked;
+  else if (act === 'crit') atk().crit = el.checked;
+  else if (act === 'hits') atk().hits = +el.value;
+  else if (act === 'power') { const v = parseInt(el.value, 10); const mv = D.moves[atk().move]; atk().power = !v || (v === mv.power && !mv.var) ? null : v; }
+  else if (act === 'hpnow') { const v = parseInt(el.value, 10); state.def.hpNow = v > 0 ? v : null; }
+  else if (el.id === 'weather') state.weather = el.value;
+  else if (el.id === 'field') state.field = el.value;
+  else return;
+  render();
+}
+function onInput(e) {
+  const el = e.target;
+  if (el.dataset.act === 'ptr') {
+    const side = sideOf(el.dataset.role), s = el.dataset.s;
+    side.pt[s] = +el.value;
+    $(`v-${el.dataset.role}-${s}`).textContent = `${C.stat(SP[side.key], side, s)} (${side.pt[s]})`;
+    renderResult(); save();
+  }
+}
+
+document.addEventListener('click', onClick);
+document.addEventListener('change', onChange);
+document.addEventListener('input', onInput);
+$('modalSearch').addEventListener('input', () => { if (modalRender) $('modalBody').innerHTML = modalRender($('modalSearch').value); });
+$('modalClose').addEventListener('click', closeModal);
+$('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if (e.key === 'Enter' && !$('modal').hidden && document.activeElement === $('modalSearch')) {
+    const first = $('modalBody').querySelector('[data-act=setmon],[data-act=setmove]');
+    if (first) first.click();
+  }
+});
+$('result').addEventListener('click', openDetail);
+$('swap').addEventListener('click', () => {
+  const a = atk(), d = state.def;
+  const na = newSide(d.key, 'att'), nd = newSide(a.side.key, 'def');
+  a.side = na; a.move = defaultMove(na.key); a.power = null; a.hits = null; state.def = nd;
+  render();
+});
+$('reset').addEventListener('click', () => { state = initState(); render(); });
+render();
