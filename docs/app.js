@@ -293,7 +293,7 @@ function statHtml(side, s, role, sk) {
     <div class="lbl">${STAT_JA[s]}　<span data-lbl="${sk}-${s}">${v} (${side.pt[s]})</span></div>
     <div class="slider"><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
       <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
-      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="32" title="32にする（合計66を超えても32にする）">32</button></div>${nat}</div>`;
+      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-cap="1" data-role="${role}" data-s="${s}" data-v="32" title="32にする（合計66を超える分は止まる）">32</button></div>${nat}</div>`;
 }
 // 能力ポイントは1つ32まで・合計66まで（本人の指示・2026-12-08）。state.noLimit なら合計の上限だけ外す
 function capPt(side, k, v) {
@@ -823,8 +823,9 @@ function onClick(e) {
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'pt': side.pt[el.dataset.s] = capPt(side, el.dataset.s, side.pt[el.dataset.s] + +el.dataset.d); if (role === 'att') syncSame(); break;
-    // 32ボタンは合計66の上限を気にせずそのまま32にする（上限で止まるのは＋−とスライダーだけ。本人の指示・2026-12-08）
-    case 'ptset': side.pt[el.dataset.s] = Math.max(0, Math.min(32, +el.dataset.v)); if (role === 'att') syncSame(); break;
+    // 両端の配分パネルの32ボタンは合計66の上限を気にせずそのまま32にする（上限で止まるのは＋−とスライダーだけ。本人の指示・2026-12-08）
+    // 真ん中の攻撃側・防御側の32ボタンだけは66で止まる（data-cap。本人の指示・2026-12-08「真ん中の方の攻撃側と防御側についてだけは、引っかかるように」）
+    case 'ptset': side.pt[el.dataset.s] = el.dataset.cap ? capPt(side, el.dataset.s, +el.dataset.v) : Math.max(0, Math.min(32, +el.dataset.v)); if (role === 'att') syncSame(); break;
     case 'nolimit': state.noLimit = !state.noLimit; break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;
