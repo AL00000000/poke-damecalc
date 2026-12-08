@@ -621,7 +621,7 @@ function renderResultMulti(max, hp) {
   }
   // 「確定○発／乱数○発 (○%)」で出す（本人の指示・2026-12-08）。確定なら確定になる最初の攻撃数、乱数なら全部当てたときの確率
   const sureAt = ps.findIndex(x => x >= 1 - 1e-12) + 1;
-  const kt = sureAt ? `確定 ${sureAt} 発` : p > 0 ? `乱数 ${ps.length} 発 (${pctTxt(p)})` : '落ちない';
+  const kt = sureAt ? `確定 ${sureAt} 発` : p > 0 ? `乱数 ${ps.length} 発 (${pctTxt(p)})` : '確定耐え';  // 全部当てても落ちない＝確定耐え（本人の指示・2026-12-08）
   detailExtra = `${resLine}<div class="mlines">${lines}</div>`;
   lastKo = { lo: tlo, hi: thi, text: kt, multi: true, res: resActive() };
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
