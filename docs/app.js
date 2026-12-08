@@ -405,9 +405,9 @@ function statHtml(side, s, role, sk) {
     <div class="rank">ランク <button data-act="rank" data-role="${role}" data-s="${s}" data-d="-1">−</button><b>${side.rank[s] > 0 ? '+' : ''}${side.rank[s]}</b><button data-act="rank" data-role="${role}" data-s="${s}" data-d="1">＋</button></div></div>`;
   return `<div class="stat">
     <div class="lbl">${STAT_JA[s]}　<span data-lbl="${sk}-${s}">${v} (${side.pt[s]})</span></div>
-    <div class="slider"><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
-      <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
-      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-cap="1" data-role="${role}" data-s="${s}" data-v="32" title="32にする（合計66を超える分は止まる）">32</button></div>${nat}</div>`;
+    <div class="slider"><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="0" title="0にする">0</button><button data-act="pt" data-nocap="1" data-role="${role}" data-s="${s}" data-d="-1">−</button>
+      <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-nocap="1" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
+      <button data-act="pt" data-nocap="1" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="32" title="32にする">32</button></div>${nat}</div>`;
 }
 // 能力ポイントは1つ32まで・合計66まで（本人の指示・2026-12-08）。state.noLimit なら合計の上限だけ外す
 function capPt(side, k, v) {
@@ -1034,12 +1034,13 @@ function onClick(e) {
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'pt': {
       const want = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d));
-      side.pt[el.dataset.s] = capPt(side, el.dataset.s, want);
+      side.pt[el.dataset.s] = el.dataset.nocap ? want : capPt(side, el.dataset.s, want);  // 真ん中のカードは66で止めない・左右の配分パネルだけ止める（本人の指示・2026-12-08）
       if (side.pt[el.dataset.s] !== want) { const at = el; requestAnimationFrame(() => capToast(at.isConnected ? at : document.querySelector(`[data-act="pt"][data-role="${role}"][data-s="${el.dataset.s}"][data-d="1"]`) || at, side)); }
       if (role === 'att') syncSame(); break;
     }
     // 両端の配分パネルの32ボタンは合計66の上限を気にせずそのまま32にする（上限で止まるのは＋−とスライダーだけ。本人の指示・2026-12-08）
-    // 真ん中の攻撃側・防御側の32ボタンだけは66で止まる（data-cap。本人の指示・2026-12-08「真ん中の方の攻撃側と防御側についてだけは、引っかかるように」）
+    // 32ボタンは66で止めない。以前は真ん中のカードの32だけ止めていたが、本人の指示（2026-12-08「真ん中の2つの方は、動かせないようにする機能、いらない」）で外した。
+    // 66で止めるのは左右の配分パネルの＋−とスライダーだけ（data-cap は今は使っていない）
     case 'ptset': side.pt[el.dataset.s] = el.dataset.cap ? capPt(side, el.dataset.s, +el.dataset.v) : Math.max(0, Math.min(32, +el.dataset.v)); if (role === 'att') syncSame(); break;
     case 'nolimit': state.noLimit = !state.noLimit; break;
     case 'nat': {
@@ -1089,7 +1090,7 @@ function onInput(e) {
     const before = state.cur;
     pickCard(el);
     const side = sideOf(el.dataset.role), s = el.dataset.s;
-    side.pt[s] = capPt(side, s, +el.value);
+    side.pt[s] = el.dataset.nocap ? +el.value : capPt(side, s, +el.value);  // 真ん中のカードは66で止めない
     if (side.pt[s] !== +el.value) { el.value = side.pt[s]; capToast(el, side); }  // 66で止めたらつまみも戻し、止めたことを知らせる
     if (el.dataset.role === 'att') syncSame();
     if (state.cur !== before) renderPanels();  // 別の攻撃カードを触ったら左のパネルをそのカードに切り替える
