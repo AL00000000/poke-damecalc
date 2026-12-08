@@ -388,7 +388,13 @@ function monPicker(q) {
   const top = SORTED.filter(s => s.rank && s.rank <= 10);
   const btns = [['', 'すべてのタイプ'], ...C.TYPES.map(t => [t, C.TYPE_JA[t]])].map(([t, n]) =>
     `<button class="tbtn ${monType === t ? 'on' : ''}" data-act="montype" data-t="${t}" ${t ? `style="--c:${C.TYPE_COLOR[t]}"` : ''}>${n}</button>`).join('');
-  const sections = (monType ? [monType] : C.TYPES).map(t => {
+  // タイプを絞っていないときは11位から使用率順にそのまま並べる（本人の指示・2026-12-08）。圏外は最後に薄く
+  const restAll = () => {
+    const inR = SORTED.filter(s => s.rank && s.rank > 10), out = SORTED.filter(s => !s.rank);
+    return `<div class="sec">11位から（使用率順）</div><div class="grid">${inR.map(s => monTile(s, cur)).join('')}</div>
+      <div class="sec">使用率に入っていないポケモン</div><div class="grid">${out.map(s => monTile(s, cur, true)).join('')}</div>`;
+  };
+  const sections = !monType ? restAll() : [monType].map(t => {
     // 上位10位に出したポケモン（そのメガも）はタイプ別には出さない（本人の指示・2026-12-08）
     const list = SORTED.filter(s => s.types.includes(t) && !(s.rank && s.rank <= 10));
     const inR = list.filter(s => s.rank), out = list.filter(s => !s.rank);
