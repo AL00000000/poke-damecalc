@@ -18,6 +18,9 @@ public class DcWin {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool a);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
 }
 "@
 $title = "ダメージ計算"
@@ -36,5 +39,11 @@ Start-Sleep -Milliseconds 1200
 [DcWin]::EnumWindows({ param($h, $l)
     $sb = New-Object System.Text.StringBuilder 256
     [void][DcWin]::GetWindowText($h, $sb, 256)
-    if ([DcWin]::IsWindowVisible($h) -and $sb.ToString() -eq $title) { [void][DcWin]::ShowWindow($h, 3) }
+    if ([DcWin]::IsWindowVisible($h) -and $sb.ToString() -eq $title) {
+        [void][DcWin]::ShowWindow($h, 3)
+        # 開き直したときに他の窓の後ろに隠れないよう、いちばん前に出す（本人の指摘・2026-12-08「開き直してくれていたのをやってほしい」）
+        # Windows は裏のプロセスからの前面化を拒むことがあるので、Alt を一瞬押してから前に出す
+        [DcWin]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [DcWin]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+        [void][DcWin]::SetForegroundWindow($h); [DcWin]::SwitchToThisWindow($h, $true)
+    }
     $true }, [IntPtr]::Zero) | Out-Null
