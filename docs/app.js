@@ -750,16 +750,18 @@ function memoLine(role) {
   const nat = side => { const n = natName(side.nat); return n === '補正なし' ? '' : n; };
   const rk = (side, ks) => ks.filter(k => side.rank[k]).map(k => k + (side.rank[k] > 0 ? '+' : '') + side.rank[k]).join(' ');
   const phys = mv.cat !== 'S';
-  const as = a.side, ak = phys ? 'A' : 'C';
-  const aDesc = `${nat(as)}${ak}${as.pt[ak]}${rk(as, [ak]) ? ' ' + rk(as, [ak]) : ''}`;
-  const dKeys = ['H', phys ? 'B' : 'D'];
-  const dDesc = `${nat(d)}${dKeys.map(k => k + d.pt[k]).join(' ')}${rk(d, [dKeys[1]]) ? ' ' + rk(d, [dKeys[1]]) : ''}`;
+  // ポケモンは「182ガブリアス」「187-103アシレーヌ」のように実数値＋名前で書く（性格・ptは書かない。本人の指示・2026-12-08）
+  const as = a.side, ak = mv.sp === 'bodypress' ? 'B' : phys ? 'A' : 'C';
+  const rkTxt = (side, k) => side.rank[k] ? `(${k}${side.rank[k] > 0 ? '+' : ''}${side.rank[k]})` : '';
+  const aDesc = `${C.stat(SP[as.key], as, ak)}${SP[as.key].name}${rkTxt(as, ak)}`;
+  const dk = (phys || mv.sp === 'psyshock') ? 'B' : 'D';
+  const dDesc = `${C.stat(SP[d.key], d, 'H')}-${C.stat(SP[d.key], d, dk)}${SP[d.key].name}${rkTxt(d, dk)}`;
   const extra = [a.crit ? '急所' : '', hp < max ? `残りHP${hp}` : '', resTags.length ? resTags.join('・') + '込み' : ''].filter(Boolean).join('・');
   const tail = `${L.multi ? '合計' : ''}${pc(L.lo)}〜${pc(L.hi)}% ${ko}${extra ? '（' + extra + '）' : ''}`;
   // 攻撃が2つ以上なら「じしん+じしん」のように全部の技を書く（違うポケモンの攻撃は名前も添える）
   const moves = L.multi ? state.attacks.map(x => (x.side.key !== as.key ? SP[x.side.key].name + 'の' : '') + x.move).join('+') : a.move;
-  if (role === 'def') return `${memoItem(as, 'att', mv.cat)}${SP[as.key].name}（${aDesc}）の${moves} ${tail}`;
-  return `${moves}で${memoItem(d, 'def')}${SP[d.key].name}（${dDesc}）に ${tail}`;
+  if (role === 'def') return `${memoItem(as, 'att', mv.cat)}${aDesc}の${moves} ${tail}`;
+  return `${moves}で${memoItem(d, 'def')}${dDesc}に ${tail}`;
 }
 async function toMemo(role, el) {
   const side = role === 'att' ? atk().side : state.def;
