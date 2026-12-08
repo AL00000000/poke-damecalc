@@ -479,6 +479,7 @@ function onChange(e) {
   const side = role ? sideOf(role) : null;
   if (act === 'ability') { side.ability = el.value; side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん'; }
   else if (act === 'item') { side.item = el.value; side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん'; }
+  else if (act === 'ptr') { /* スライダーを離したら全体を描き直す（残りHPの最大など、動かしている間は直さない所をそろえる） */ }
   else if (act === 'ck') side[el.dataset.k] = el.checked;
   else if (act === 'crit') atk().crit = el.checked;
   else if (act === 'hits') atk().hits = +el.value;
