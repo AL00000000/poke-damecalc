@@ -765,7 +765,7 @@ function memoLine(role) {
   const dk = (phys || mv.sp === 'psyshock') ? 'B' : 'D';
   const dDesc = `${C.stat(SP[d.key], d, 'H')}-${C.stat(SP[d.key], d, dk)}${SP[d.key].name}${rkTxt(d, dk)}`;
   const extra = [a.crit ? '急所' : '', hp < max ? `残りHP${hp}` : '', resTags.length ? resTags.join('・') + '込み' : ''].filter(Boolean).join('・');
-  const tail = `${pc(L.lo)}〜${pc(L.hi)}% ${ko}${extra ? '（' + extra + '）' : ''}`;
+  const tail = `${ko}${extra ? '（' + extra + '）' : ''}`;
   // 攻撃が2つ以上なら「じしん+じしん」のように全部の技を書く（違うポケモンの攻撃は名前も添える）
   // 同じ技は「じしん×2」とまとめる（本人の指示・2026-12-08）
   const cnt = new Map();
