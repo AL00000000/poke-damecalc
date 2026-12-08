@@ -225,17 +225,18 @@ function restoredHtml(side, role) {
   if (!side.restoredAt) return '';
   const d = new Date(side.restoredAt);
   const when = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return `<div class="restored"><span>↺ 前回の設定を復元（${when}）</span>
-    <button data-act="unrestore" data-role="${role}">初期値に戻す</button><button data-act="restoreok" data-role="${role}" title="この表示を消す">×</button></div>`;
+  // タイプの右に置く（カードの上に帯を足すと下の行がずれるため。本人の指示・2026-12-08）
+  return `<span class="restored" title="${when} の設定を復元"><span>↺ 前回の設定</span>
+    <button data-act="unrestore" data-role="${role}" title="初期値（バトルデータベース1位）に戻す">初期値へ</button><button data-act="restoreok" data-role="${role}" title="この表示を消す">×</button></span>`;
 }
 function monHtml(side, role) {
   const sp = SP[side.key];
   const u = usageOf(side.key);
-  return `${restoredHtml(side, role)}<div class="mon">
+  return `<div class="mon">
     <div>${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}</div>
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
-      <div class="types">${sp.types.map(tchip).join('')}</div>
+      <div class="types">${sp.types.map(tchip).join('')}${restoredHtml(side, role)}</div>
       <div class="bs">${sp.stats.join('-')}</div>
     </div>
   </div>`;
@@ -616,14 +617,38 @@ document.addEventListener('keydown', e => {
   }
 });
 $('result').addEventListener('click', openDetail);
+// 攻守交代：いま画面に出ている両側の設定（配分・性格・特性・ランク）をそのまま入れ替える。
+// 以前は「ポケモンごとの前回の設定」を経由していたため、同じポケモン同士だと防御側の配分で両方が上書きされていた。
+// 持ち物は攻撃用と防御用で選択肢が違うので、そのポケモンの前回の持ち物（無ければなし）にする。
+// 攻撃カードが2枚以上あるときは今のカード以外をしまっておき、もう一度交代したら戻す（以前は1枚目しか入れ替わらなかった）
 $('swap').addEventListener('click', () => {
-  state.cur = 0;
   const a = atk(), d = state.def;
-  remember();
   snapshot(a.side, 'att'); snapshot(d, 'def');  // 攻守交代も1件として残す
-  const ra = makeSide(d.key, 'att'), rd = makeSide(a.side.key, 'def');
-  ra.side.restoredAt = rd.side.restoredAt = null;  // 入れ替えは今の設定を持っていくだけなので印は出さない
-  a.side = ra.side; a.move = ra.move; a.power = null; a.hits = null; state.def = rd.side;
+  remember();
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const fix = (side, role) => {
+    const m = MEM.mem[side.key] || {};
+    const it = role === 'att' ? m.attItem : m.defItem, pool = role === 'att' ? C.ATK_ITEMS : C.DEF_ITEMS;
+    side.item = it && pool.some(([v]) => v === it) ? it : 'なし';
+    if (side.item === 'でんきだま' && SP[side.key].base !== 'ピカチュウ') side.item = 'なし';
+    side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん';
+    side.restoredAt = null; side.hpNow = null;
+    if (role === 'att') { side.reflect = side.lightscreen = false; } else { side.burn = side.charge = side.flashfire = side.pinch = false; }
+    return side;
+  };
+  const newAtt = fix(clone(d), 'att'), newDef = fix(clone(a.side), 'def');
+  const stash = state.stash;
+  state.stash = state.attacks.length > 1 ? { cards: clone(state.attacks), cur: state.cur } : null;
+  if (stash && stash.cards[stash.cur]?.side.key === newAtt.key) {
+    // しまっておいたカードを戻す。配分・性格は今の値に合わせる
+    state.attacks = stash.cards; state.cur = stash.cur;
+    state.attacks.forEach(c => { if (c.side.key === newAtt.key) { c.side.pt = { ...newAtt.pt }; c.side.nat = { ...newAtt.nat }; c.side.ability = newAtt.ability; } });
+  } else {
+    const m = MEM.mem[newAtt.key] || {};
+    const move = m.move && D.moves[m.move] ? m.move : defaultMove(newAtt.key);
+    state.attacks = [{ side: newAtt, move, power: null, hits: null, crit: false }]; state.cur = 0;
+  }
+  state.def = newDef;
   render();
 });
 $('reset').addEventListener('click', () => { state = initState(); render(); });
