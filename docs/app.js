@@ -228,7 +228,7 @@ function restoredHtml(side, role) {
   const when = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   // タイプの右に置く（カードの上に帯を足すと下の行がずれるため。本人の指示・2026-12-08）
   return `<span class="restored" title="${when} の設定を復元"><span>↺ 前回の設定</span>
-    <button data-act="unrestore" data-role="${role}" title="初期値（バトルデータベース1位）に戻す">初期値へ</button><button data-act="restoreok" data-role="${role}" title="この表示を消す">×</button></span>`;
+    <button data-act="restoreok" data-role="${role}" title="この表示を消す">×</button></span>`;
 }
 // アイコンの下の外部リンク（本人の指示・2026-12-08）。ポケ徹は姿違い・メガを yakkun.js の対応表で引く
 const yakkunUrl = sp => `https://yakkun.com/ch/zukan/${(window.YAKKUN || {})[sp.key] || 'n' + parseInt(sp.key, 10)}`;
@@ -242,7 +242,7 @@ function monHtml(side, role) {
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
       <div class="types">${sp.types.map(tchip).join('')}${restoredHtml(side, role)}</div>
-      <div class="bs"><span>${sp.stats.join('-')}</span><button class="tobuild" data-act="tobuild" data-role="${role}" title="この配分・性格・特性・持ち物を構築ツールのパーティーに入れる">構築ツールに登録 ↗</button></div>
+      <div class="bs"><span>${sp.stats.join('-')}</span></div>
     </div>
   </div>`;
 }
@@ -289,9 +289,12 @@ function panelHtml(side, role, sk, title) {
     return `<div class="prow"><span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
       <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
       <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">
-      <span class="ppm"><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button></span>${nat}</div>`;
+      <span class="ppm"><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="32" title="32にする（合計66を超えるときは残りぶんまで）">32</button></span>${nat}</div>`;
   }).join('');
-  return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>${rows}
+  // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
+  const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
+  return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>
+    <div class="pacts">${undo}<button class="tobuild" data-act="tobuild" data-role="${role}" title="この配分・性格・特性・持ち物を構築ツールのパーティーに入れる">構築ツールに登録 ↗</button></div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
     <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>
     <div class="hbd" data-hbd="${sk}">${hbdHtml(side)}</div>${phHtml(side, role)}`;
@@ -679,6 +682,7 @@ function onClick(e) {
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'pt': side.pt[el.dataset.s] = capPt(side, el.dataset.s, side.pt[el.dataset.s] + +el.dataset.d); if (role === 'att') syncSame(); break;
+    case 'ptset': side.pt[el.dataset.s] = capPt(side, el.dataset.s, +el.dataset.v); if (role === 'att') syncSame(); break;
     case 'nolimit': state.noLimit = !state.noLimit; break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;
