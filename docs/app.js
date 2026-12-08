@@ -15,6 +15,7 @@ const kata = s => String(s || '').replace(/[ぁ-ゖ]/g, c => String.fromCharCode
 const tchip = t => `<span class="t" style="background:${C.TYPE_COLOR[t]}">${C.TYPE_JA[t]}</span>`;
 const STAT_JA = { H: 'HP', A: '攻撃', B: '防御', C: '特攻', D: '特防', S: '素早さ' };
 const STORE = 'poke-damecalc-v1';
+const STATE_VER = 2;  // 保存の版。初期値の決め方を変えたら上げる
 
 // ------------------------------------------------------------ 状態
 function grounded(sp, ability) { return !sp.types.includes('Flying') && ability !== 'ふゆう'; }
@@ -35,13 +36,21 @@ function defaultPts(key, role) {
   }
   return { H: 0, A: role === 'att' ? 32 : 0, B: 0, C: role === 'att' ? 32 : 0, D: 0, S: 0 };
 }
+// 性格の初期値＝バトルデータベースの性格1位（本人の指示・2026-12-08）。無補正の性格やデータ無しは全部 x1.0
+function defaultNat(key) {
+  const nat = { A: 1, B: 1, C: 1, D: 1, S: 1 };
+  const u = usageOf(key);
+  const nt = u && u.natures && u.natures[0] && C.NATURES[u.natures[0][0]];
+  if (nt) { nat[nt[0]] = 1.1; nat[nt[1]] = 0.9; }
+  return nat;
+}
 function newSide(key, role) {
   const sp = SP[key];
   const ab = defaultAbility(sp);
   return {
     key, ability: ab, item: 'なし',
     pt: defaultPts(key, role),
-    nat: { A: 1, B: 1, C: 1, D: 1, S: 1 }, rank: { A: 0, B: 0, C: 0, D: 0, S: 0 },
+    nat: defaultNat(key), rank: { A: 0, B: 0, C: 0, D: 0, S: 0 },
     burn: false, charge: false, flashfire: false, pinch: false, grounded: grounded(sp, ab),
     reflect: false, lightscreen: false, hpNow: null,
   };
@@ -70,7 +79,7 @@ function newAttack(key) { return { side: newSide(key, 'att'), move: defaultMove(
 let state;
 function initState() {
   const a = SORTED[0].key, d = SORTED[1].key;
-  return { attacks: [newAttack(a)], cur: 0, def: newSide(d, 'def'), weather: '', field: '' };
+  return { ver: STATE_VER, attacks: [newAttack(a)], cur: 0, def: newSide(d, 'def'), weather: '', field: '' };
 }
 function load() {
   try {
@@ -78,6 +87,12 @@ function load() {
     if (s && s.attacks?.length && SP[s.def?.key] && s.attacks.every(x => SP[x.side?.key] && D.moves[x.move])) {
       const ok = (side, pool) => { if (side.item !== 'なし' && !pool.some(([v]) => v === side.item)) side.item = 'なし'; };
       s.attacks.forEach(x => ok(x.side, C.ATK_ITEMS)); ok(s.def, C.DEF_ITEMS);
+      // 初期値（配分・性格＝バトルデータベース1位）を変えた版より前の保存は、ポケモンと技はそのままで配分と性格だけ入れ直す
+      if (s.ver !== STATE_VER) {
+        s.attacks.forEach(x => { x.side.pt = defaultPts(x.side.key, 'att'); x.side.nat = defaultNat(x.side.key); });
+        s.def.pt = defaultPts(s.def.key, 'def'); s.def.nat = defaultNat(s.def.key);
+        s.ver = STATE_VER;
+      }
       return s;
     }
   } catch (e) { /* 壊れていたら初期化 */ }
