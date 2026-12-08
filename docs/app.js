@@ -63,7 +63,11 @@ function initState() {
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && s.attacks?.length && SP[s.def?.key] && s.attacks.every(x => SP[x.side?.key] && D.moves[x.move])) return s;
+    if (s && s.attacks?.length && SP[s.def?.key] && s.attacks.every(x => SP[x.side?.key] && D.moves[x.move])) {
+      const ok = (side, pool) => { if (side.item !== 'なし' && !pool.some(([v]) => v === side.item)) side.item = 'なし'; };
+      s.attacks.forEach(x => ok(x.side, C.ATK_ITEMS)); ok(s.def, C.DEF_ITEMS);
+      return s;
+    }
   } catch (e) { /* 壊れていたら初期化 */ }
   return initState();
 }
@@ -71,25 +75,6 @@ const save = () => localStorage.setItem(STORE, JSON.stringify(state));
 state = load();
 const atk = () => state.attacks[state.cur];
 
-// 使用率の型を入れる
-function applyTemplate(side) {
-  const sp = SP[side.key];
-  const u = usageOf(side.key);
-  if (!u) return false;
-  side.nat = { A: 1, B: 1, C: 1, D: 1, S: 1 };
-  const nt = u.natures[0] && C.NATURES[u.natures[0][0]];
-  if (nt) { side.nat[nt[0]] = 1.1; side.nat[nt[1]] = 0.9; }
-  const sp0 = u.spreads[0];
-  if (sp0) {
-    side.pt = { H: 0, A: 0, B: 0, C: 0, D: 0, S: 0 };
-    for (const [k, v] of Object.entries(sp0[2])) if (side.pt[k] !== undefined && /^\d+$/.test(v)) side.pt[k] = Math.min(32, +v);
-  }
-  if (!sp.mega && u.abilities[0] && sp.abilities.includes(u.abilities[0][0])) side.ability = u.abilities[0][0];
-  const it = u.items.find(([n]) => !n.endsWith('ナイト') && !/ナイト[ＸＹＺ]$/.test(n));
-  side.item = it ? it[0] : 'なし';
-  side.grounded = grounded(sp, side.ability) && side.item !== 'ふうせん';
-  return true;
-}
 
 // ------------------------------------------------------------ 計算
 function sideForCalc(side) {
@@ -132,8 +117,7 @@ function monHtml(side, role) {
   const sp = SP[side.key];
   const u = usageOf(side.key);
   return `<div class="mon">
-    <div>${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}
-      <button class="tmpl" data-act="tmpl" data-role="${role}" title="使用率1位の性格・振り・特性・持ち物を入れる" ${u ? '' : 'disabled'}>型を入れる</button></div>
+    <div>${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}</div>
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
       <div class="types">${sp.types.map(tchip).join('')}</div>
@@ -159,16 +143,9 @@ function abilityHtml(side, role) {
   return `<select class="sel" data-act="ability" data-role="${role}">${sp.abilities.map(n => `<option value="${esc(n)}" ${n === side.ability ? 'selected' : ''}>特性：${esc(n)}${rate(n)}</option>`).join('')}</select>`;
 }
 function itemHtml(side, role) {
-  const u = usageOf(side.key);
   const pool = role === 'att' ? C.ATK_ITEMS : C.DEF_ITEMS;
-  const used = u ? u.items.filter(([n]) => !/ナイト[ＸＹＺ]?$/.test(n)) : [];
-  const usedNames = new Set(used.map(x => x[0]));
-  const opt = (n, label) => `<option value="${esc(n)}" ${n === side.item ? 'selected' : ''}>${esc(label || n)}</option>`;
-  const others = pool.filter(n => !usedNames.has(n));
-  return `<select class="sel" data-act="item" data-role="${role}">${opt('なし', '持ち物：なし')}
-    ${used.length ? `<optgroup label="このポケモンの採用率順">${used.map(([n, r]) => opt(n, `${n}（${r}%）`)).join('')}</optgroup>` : ''}
-    <optgroup label="計算に効く持ち物">${others.map(n => opt(n)).join('')}</optgroup>
-    ${!pool.includes(side.item) && !usedNames.has(side.item) && side.item !== 'なし' ? opt(side.item) : ''}</select>`;
+  const opt = (v, label) => `<option value="${esc(v)}" ${v === side.item ? 'selected' : ''}>${esc(label)}</option>`;
+  return `<select class="sel" data-act="item" data-role="${role}">${opt('なし', '持ち物：なし')}${pool.map(([v, l]) => opt(v, l)).join('')}</select>`;
 }
 function ck(role, key, label, on) { return `<label class="ck"><input type="checkbox" data-act="ck" data-role="${role}" data-k="${key}" ${on ? 'checked' : ''}>${label}</label>`; }
 
@@ -356,7 +333,6 @@ function onClick(e) {
     case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
-    case 'tmpl': applyTemplate(side); break;
     case 'pt': side.pt[el.dataset.s] = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d)); break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;

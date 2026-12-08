@@ -33,7 +33,6 @@ main { max-width: 1040px; margin: 0 auto; padding: 14px 16px; }
 .types { display: flex; gap: 4px; margin-top: 6px; }
 .t { display: inline-block; color: #fff; border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .bs { color: #6b7280; font-size: 12px; margin-top: 6px; }
-.tmpl { margin-top: 6px; width: 64px; font-size: 11px; border: 1px solid #d0d5dd; background: #fff; border-radius: 6px; cursor: pointer; padding: 3px 0; }
 
 .row { margin-top: 12px; }
 .movebtn .t { margin-left: auto; }

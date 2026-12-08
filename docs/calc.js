@@ -69,9 +69,22 @@ const C = (() => {
     'ウタンのみ': 'Psychic', 'タンガのみ': 'Bug', 'ヨロギのみ': 'Rock', 'カシブのみ': 'Ghost', 'ハバンのみ': 'Dragon',
     'ナモのみ': 'Dark', 'リリバのみ': 'Steel', 'ロゼルのみ': 'Fairy',
   };
-  const ATK_ITEMS = ['こだわりハチマキ', 'こだわりメガネ', 'いのちのたま', 'たつじんのおび', 'ちからのハチマキ', 'ものしりメガネ',
-    'ノーマルジュエル', 'でんきだま', ...Object.keys(TYPE_ITEMS)];
-  const DEF_ITEMS = ['とつげきチョッキ', 'しんかのきせき', 'ふうせん', ...Object.keys(BERRIES)];
+  // 持ち物は倍率が同じものを1つにまとめる（本人の指示・2026-12-08）。[値, 表示]
+  // x12 はタイプ強化アイテムとたつじんのおびを1つにしたもので、技のタイプや相性を問わず ×1.2 をかける
+  const ATK_ITEMS = [
+    ['x12', '×1.2（タイプ強化アイテム・たつじんのおび）'],
+    ['x13', '×1.3（いのちのたま・ジュエル）'],
+    ['choice', '×1.5（こだわりハチマキ・メガネ）'],
+    ['x11', '×1.1（ちからのハチマキ・ものしりメガネ）'],
+    ['でんきだま', '×2（でんきだま・ピカチュウ）'],
+  ];
+  const DEF_ITEMS = [
+    ['とつげきチョッキ', 'とつげきチョッキ（特防×1.5）'],
+    ['しんかのきせき', 'しんかのきせき（防御・特防×1.5）'],
+    ['berry', '半減きのみ（ばつぐんの技を×0.5）'],
+    ['ふうせん', 'ふうせん（じめん無効）'],
+    ['other', 'その他の持ち物（はたきおとす用）'],
+  ];
 
   const SKINS = { 'スカイスキン': 'Flying', 'フェアリースキン': 'Fairy', 'フリーズスキン': 'Ice', 'エレキスキン': 'Electric', 'ドラゴンスキン': 'Dragon' };
   const MOLD = new Set(['かたやぶり', 'ターボブレイズ', 'テラボルテージ']);
@@ -162,10 +175,8 @@ const C = (() => {
     if (aAb === 'はがねのせいしん' && type === 'Steel') { bp.push(6144); notes.push('はがねのせいしん ×1.5'); }
     if ((aAb === 'フェアリーオーラ' && type === 'Fairy') || (aAb === 'ダークオーラ' && type === 'Dark')) { bp.push(5448); notes.push(aAb + ' ×1.33'); }
     if (a.charge && type === 'Electric') { bp.push(8192); notes.push('じゅうでん ×2'); }
-    if (TYPE_ITEMS[a.item] === type) { bp.push(4915); notes.push(a.item + ' ×1.2'); }
-    if (a.item === 'ノーマルジュエル' && type === 'Normal') { bp.push(5325); notes.push('ジュエル ×1.3'); }
-    if (a.item === 'ちからのハチマキ' && phys) { bp.push(4505); notes.push('ちからのハチマキ ×1.1'); }
-    if (a.item === 'ものしりメガネ' && !phys) { bp.push(4505); notes.push('ものしりメガネ ×1.1'); }
+    if (a.item === 'x12') { bp.push(4915); notes.push('持ち物 ×1.2'); }
+    if (a.item === 'x11') { bp.push(4505); notes.push('持ち物 ×1.1'); }
     if (a.grounded && ((env.field === 'electric' && type === 'Electric') || (env.field === 'grassy' && type === 'Grass') || (env.field === 'psychic' && type === 'Psychic'))) { bp.push(5325); notes.push('フィールド ×1.3'); }
     if (env.field === 'misty' && type === 'Dragon' && d.grounded) { bp.push(2048); notes.push('ミストフィールド ×0.5'); }
     if (env.field === 'grassy' && ['じしん', 'じならし'].includes(mv.name) && d.grounded) { bp.push(2048); notes.push('グラスフィールド ×0.5'); }
@@ -184,9 +195,8 @@ const C = (() => {
     if (crit && ar < 0) ar = 0;
     let atkStat = rankStat(raw, ar);
     if (mv.sp !== 'foulplay') {
-      if (a.item === 'こだわりハチマキ' && phys) { am.push(6144); notes.push('ハチマキ ×1.5'); }
-      if (a.item === 'こだわりメガネ' && !phys) { am.push(6144); notes.push('メガネ ×1.5'); }
-      if (a.item === 'でんきだま' && aSp.base === 'ピカチュウ') { am.push(8192); notes.push('でんきだま ×2'); }
+      if (a.item === 'choice') { am.push(6144); notes.push(phys ? 'ハチマキ ×1.5' : 'メガネ ×1.5'); }
+      if (a.item === 'でんきだま') { am.push(8192); notes.push('でんきだま ×2'); }
       if ((aAb === 'ちからもち' || aAb === 'ヨガパワー') && phys) { am.push(8192); notes.push(aAb + ' ×2'); }
       if ((aAb === 'はりきり' || aAb === 'ごりむちゅう') && phys) { am.push(6144); notes.push(aAb + ' ×1.5'); }
       if (aAb === 'こんじょう' && a.burn && phys) { am.push(6144); notes.push('こんじょう ×1.5'); }
@@ -236,8 +246,7 @@ const C = (() => {
     }
     if (aAb === 'いろめがね' && eff < 1) { fm.push(8192); notes.push('いろめがね ×2'); }
     if (aAb === 'スナイパー' && crit) { fm.push(6144); notes.push('スナイパー ×1.5'); }
-    if (a.item === 'たつじんのおび' && eff > 1) { fm.push(4915); notes.push('たつじんのおび ×1.2'); }
-    if (a.item === 'いのちのたま') { fm.push(5324); notes.push('いのちのたま ×1.3'); }
+    if (a.item === 'x13') { fm.push(5324); notes.push('持ち物 ×1.3'); }
     let multi = false;
     if ((dAb === 'マルチスケイル' || dAb === 'ファントムガード') && d.hpNow >= maxHp) { fm.push(2048); notes.push(dAb + ' ×0.5'); multi = true; }
     if (['フィルター', 'ハードロック', 'プリズムアーマー'].includes(dAb) && eff > 1) { fm.push(3072); notes.push(dAb + ' ×0.75'); }
@@ -245,7 +254,7 @@ const C = (() => {
     if (dAb === 'もふもふ') { if (mv.contact) { fm.push(2048); notes.push('もふもふ ×0.5'); } if (type === 'Fire') { fm.push(8192); notes.push('もふもふ 炎×2'); } }
     if (dAb === 'パンクロック' && flag === '音') { fm.push(2048); notes.push('パンクロック ×0.5'); }
     if (dAb === 'きよめのしお' && type === 'Ghost') { fm.push(2048); notes.push('きよめのしお ×0.5'); }
-    if (BERRIES[d.item] === type && (eff > 1 || type === 'Normal')) { fm.push(2048); notes.push(d.item + ' ×0.5'); }
+    if (d.item === 'berry' && eff > 1) { fm.push(2048); notes.push('半減きのみ ×0.5'); }
 
     const roll = (pw, finals) => {
       let base = Math.floor(Math.floor(Math.floor(22 * pw * atkStat / defStat) / 50) + 2);
