@@ -6,4 +6,4 @@ $browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
              "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
              "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") |
            Where-Object { Test-Path $_ } | Select-Object -First 1
-Start-Process -FilePath $browser -ArgumentList "--app=$page", "--window-size=1100,950"
+Start-Process -FilePath $browser -ArgumentList "--app=$page", "--start-maximized"

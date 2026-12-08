@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ダメージ計算</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header class="top">
@@ -26,10 +26,14 @@
     <button class="ghost" id="reset">全部リセット</button>
   </div>
 
-  <div class="cards">
-    <div class="atts" id="atts"></div>
-    <button class="swap" id="swap" title="攻撃側と防御側を入れ替え">⇆</button>
-    <section class="card def" id="defCard"></section>
+  <div class="layout">
+    <aside class="pstats patt" id="attStats"></aside>
+    <div class="cards">
+      <div class="atts" id="atts"></div>
+      <button class="swap" id="swap" title="攻撃側と防御側を入れ替え">⇆</button>
+      <section class="card def" id="defCard"></section>
+    </div>
+    <aside class="pstats pdef" id="defStats"></aside>
   </div>
   <div class="spacer"></div>
 </main>
@@ -47,8 +51,8 @@
   </div>
 </div>
 
-<script src="data.js?v=7"></script>
-<script src="calc.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="data.js?v=8"></script>
+<script src="calc.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

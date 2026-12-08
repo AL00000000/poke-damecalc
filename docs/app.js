@@ -103,6 +103,33 @@ state = load();
 const atk = () => state.attacks[state.cur];
 
 
+function renderPanels() {
+  const n = state.attacks.length;
+  $('attStats').innerHTML = panelHtml(atk().side, 'att', 'att' + state.cur, n > 1 ? `攻撃側の配分（攻撃${state.cur + 1}）` : '攻撃側の配分');
+  $('defStats').innerHTML = panelHtml(state.def, 'def', 'def', '防御側の配分');
+}
+// スライダーを動かしている最中は描き直さず、数字と他のスライダーだけ合わせる
+function refreshLive(active) {
+  const sideBy = sk => (sk === 'def' ? state.def : state.attacks[+sk.slice(3)]?.side);
+  document.querySelectorAll('[data-lbl]').forEach(el => {
+    const [sk, k] = el.dataset.lbl.split('-'); const side = sideBy(sk); if (!side) return;
+    const v = C.stat(SP[side.key], side, k);
+    el.textContent = el.dataset.plain ? v : `${v} (${side.pt[k]})`;
+  });
+  document.querySelectorAll('[data-ptlbl]').forEach(el => { const [sk, k] = el.dataset.ptlbl.split('-'); const side = sideBy(sk); if (side) el.textContent = side.pt[k]; });
+  document.querySelectorAll('[data-sync]').forEach(el => { if (el === active) return; const [sk, k] = el.dataset.sync.split('-'); const side = sideBy(sk); if (side) el.value = side.pt[k]; });
+  document.querySelectorAll('[data-total]').forEach(el => {
+    const side = sideBy(el.dataset.total); if (!side) return;
+    const t = Object.values(side.pt).reduce((a, b) => a + b, 0);
+    el.textContent = `合計 ${t} / 66（残り ${66 - t}）`; el.classList.toggle('over', t > 66);
+  });
+}
+// 同じポケモンの攻撃カードは同じ個体として配分と性格をそろえる（ムーンフォースとアクアジェットのアシレーヌは同じ）
+function syncSame() {
+  const cur = atk();
+  state.attacks.forEach(a => { if (a !== cur && a.side.key === cur.side.key) { a.side.pt = { ...cur.side.pt }; a.side.nat = { ...cur.side.nat }; } });
+}
+
 // ------------------------------------------------------------ 計算
 function sideForCalc(side) {
   const sp = SP[side.key];
@@ -134,6 +161,7 @@ function render() {
       ${attCardHtml(i)}</section>`).join('')
     + `<button class="addatt" data-act="attadd">＋ 攻撃をもう1回分たす</button>`;
   $('defCard').innerHTML = defCardHtml();
+  renderPanels();
   $('weather').value = state.weather;
   $('field').value = state.field;
   $('meta').textContent = `使用率: シーズン${D.season}・シングル（${D.dataDate || '-'}）`;
@@ -152,16 +180,29 @@ function monHtml(side, role) {
     </div>
   </div>`;
 }
-function statHtml(side, s, role) {
+function statHtml(side, s, role, sk) {
   const sp = SP[side.key];
   const v = C.stat(sp, side, s);
   const nat = s === 'H' ? '' : `<div class="natrow">${[0.9, 1, 1.1].map(m => `<button class="nb ${side.nat[s] === m ? 'on' : ''}" data-act="nat" data-role="${role}" data-s="${s}" data-m="${m}">x${m.toFixed(1)}</button>`).join('')}
     <div class="rank">ランク <button data-act="rank" data-role="${role}" data-s="${s}" data-d="-1">−</button><b>${side.rank[s] > 0 ? '+' : ''}${side.rank[s]}</b><button data-act="rank" data-role="${role}" data-s="${s}" data-d="1">＋</button></div></div>`;
   return `<div class="stat">
-    <div class="lbl">${STAT_JA[s]}　<span id="v-${role}-${s}">${v} (${side.pt[s]})</span></div>
+    <div class="lbl">${STAT_JA[s]}　<span data-lbl="${sk}-${s}">${v} (${side.pt[s]})</span></div>
     <div class="slider"><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
-      <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}">
+      <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
       <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button></div>${nat}</div>`;
+}
+function panelHtml(side, role, sk, title) {
+  const sp = SP[side.key];
+  const total = ['H', 'A', 'B', 'C', 'D', 'S'].reduce((t, k) => t + side.pt[k], 0);
+  const rows = ['H', 'A', 'B', 'C', 'D', 'S'].map(k => {
+    const nat = k === 'H' ? '<span class="pn"></span>' : `<span class="pn">
+      <button class="nb ${side.nat[k] === 1.1 ? 'on up' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 1.1 ? 1 : 1.1}" title="性格で上げる">↑</button><button class="nb ${side.nat[k] === 0.9 ? 'on dn' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 0.9 ? 1 : 0.9}" title="性格で下げる">↓</button></span>`;
+    return `<div class="prow"><span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
+      <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
+      <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">${nat}</div>`;
+  }).join('');
+  return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>${rows}
+    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div>`;
 }
 function abilityHtml(side, role) {
   const sp = SP[side.key];
@@ -187,7 +228,7 @@ function attCardHtml(i) {
     <div class="row"><button class="pickbtn movebtn" data-act="pickmove"><span>${esc(a.move)}</span>${tchip(mv.type)}</button>
       <div class="moveinfo"><label class="ck"><input type="checkbox" data-act="crit" ${a.crit || mv.crit ? 'checked' : ''} ${mv.crit ? 'disabled' : ''}>急所</label>
         ${hitsSel}<span>${fixedNote} | 威力 <input type="number" min="0" max="999" data-act="power" value="${a.power ?? (mv.power || '')}" class="${mv.var && !a.power && !mv.weight && !mv.fixed ? 'need' : ''}" placeholder="${mv.weight ? '体重' : mv.fixed ? '-' : '入力'}"></span></div></div>
-    ${statHtml(s, key, 'att')}
+    ${statHtml(s, key, 'att', 'att' + i)}
     ${abilityHtml(s, 'att')}
     ${itemHtml(s, 'att')}
     <div class="checks">${ck('att', 'burn', 'やけど', s.burn)}${ck('att', 'charge', 'じゅうでん', s.charge)}${ck('att', 'flashfire', 'もらいび', s.flashfire)}${ck('att', 'grounded', '地面にいる', s.grounded)}${pinch}</div>`;
@@ -198,9 +239,9 @@ function defCardHtml() {
   const keys = new Set(state.attacks.map(a => { const mv = D.moves[a.move]; return (mv.cat === 'P' || mv.sp === 'psyshock') ? 'B' : 'D'; }));
   const max = C.stat(SP[d.key], d, 'H');
   return `${monHtml(d, 'def')}
-    ${statHtml(d, 'H', 'def')}
+    ${statHtml(d, 'H', 'def', 'def')}
     <div class="hpnow">残りHP <input type="number" min="1" max="${max}" data-act="hpnow" value="${d.hpNow ?? ''}" placeholder="${max}（満タン）"> / ${max}</div>
-    ${['B', 'D'].filter(k => keys.has(k)).map(k => statHtml(d, k, 'def')).join('')}
+    ${['B', 'D'].filter(k => keys.has(k)).map(k => statHtml(d, k, 'def', 'def')).join('')}
     ${abilityHtml(d, 'def')}
     ${itemHtml(d, 'def')}
     <div class="checks">${ck('def', 'reflect', 'リフレクター', d.reflect)}${ck('def', 'lightscreen', 'ひかりのかべ', d.lightscreen)}${ck('def', 'grounded', '地面にいる', d.grounded)}</div>`;
@@ -382,12 +423,13 @@ function onClick(e) {
     case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
-    case 'pt': side.pt[el.dataset.s] = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d)); break;
+    case 'pt': side.pt[el.dataset.s] = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d)); if (role === 'att') syncSame(); break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;
       side.nat[s] = m;
       // 性格は上げる1つ・下げる1つ。同じ向きの別の能力は戻す
       if (m !== 1) for (const k of ['A', 'B', 'C', 'D', 'S']) if (k !== s && side.nat[k] === m) side.nat[k] = 1;
+      if (role === 'att') syncSame();
       break;
     }
     case 'rank': side.rank[el.dataset.s] = Math.max(-6, Math.min(6, side.rank[el.dataset.s] + +el.dataset.d)); break;
@@ -416,10 +458,13 @@ function onChange(e) {
 function onInput(e) {
   const el = e.target;
   if (el.dataset.act === 'ptr') {
+    const before = state.cur;
     pickCard(el);
     const side = sideOf(el.dataset.role), s = el.dataset.s;
     side.pt[s] = +el.value;
-    el.closest('.stat').querySelector('.lbl span').textContent = `${C.stat(SP[side.key], side, s)} (${side.pt[s]})`;
+    if (el.dataset.role === 'att') syncSame();
+    if (state.cur !== before) renderPanels();  // 別の攻撃カードを触ったら左のパネルをそのカードに切り替える
+    refreshLive(el);
     renderResult(); save();
   }
 }
