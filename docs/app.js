@@ -545,7 +545,10 @@ function setResultHeight() { document.documentElement.style.setProperty('--rh', 
 function renderResult() {
   try { return renderResultInner(); } finally { setResultHeight(); }
 }
+// 定数込みの説明と攻撃ごとの行は「詳細」の中に出す（本人の指示・2026-12-08）
+let detailExtra = '';
 function renderResultInner() {
+  detailExtra = '';
   const d = sideForCalc(state.def);
   const max = C.stat(SP[d.key], d, 'H'), hp = d.hpNow;
   if (state.attacks.length > 1) return renderResultMulti(max, hp);
@@ -574,34 +577,39 @@ function renderResultInner() {
     total = `<div class="total">${state.attacks.length}つを1回ずつ当てた合計：<b>${tlo}〜${thi}</b> (${pct(tlo)}〜${pct(thi)}%) → <b>${kt}</b></div>`;
   }
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
+  detailExtra = resLine;
   $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
-    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${resLine}${total}<span class="more">詳細 ⌄</span>`;
+    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}${resLine ? '<span class="resmark">定数込み</span>' : ''}<span class="more">詳細 ⌄</span>`;
 }
 
 function renderResultMulti(max, hp) {
   const pct = x => (x / max * 100).toFixed(2);
   let all = new Map([[0, 1]]), tlo = 0, thi = 0;
+  const cum = [];  // 攻撃k個目までで落ちる確率
   const lines = state.attacks.map((a, i) => {
     const r = runOne(a);
     all = C.conv(all, C.dist(r.hits, hp), hp);
+    cum.push(all.get(hp) || 0);
     const lo = sumMin(r.hits), hi = sumMax(r.hits);
     tlo += lo; thi += hi;
     const ko = r.needPower ? '威力を入れてください' : r.eff === 0 ? (r.notes[0] || '効果なし') : koText(C.dist(r.hits, hp), hp).text;
     return `<div class="mline"><span>攻撃${i + 1} ${esc(a.move)}</span><span>${lo}〜${hi} (${pct(lo)}〜${pct(hi)}%)</span><span>${ko}</span></div>`;
   }).join('');
-  let p = all.get(hp) || 0, resLine = '';
+  let p = all.get(hp) || 0, resLine = '', ps = cum;
   if (resActive()) {
     // カードの順に1ターンずつ攻撃し、毎ターン後に定数を入れる
     const hs = state.attacks.map(a => { const r = runOne(a); return r.eff === 0 || r.needPower ? [] : r.hits; });
     const raw = p;
-    p = resKo(t => hs[t - 1], hs.length)[hs.length - 1];
+    ps = resKo(t => hs[t - 1], hs.length); p = ps[ps.length - 1];
     resLine = `<div class="resline">定数込み（攻撃1→定数→攻撃2→定数…）｜${esc(resSummary())}　定数なしなら ${raw >= 1 - 1e-12 ? '確定' : raw > 0 ? (raw * 100).toFixed(2) + '%' : '落ちない'}</div>`;
   }
-  const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `乱数で落ちる (${pctTxt(p)})` : '落ちない';
+  // 「確定○発／乱数○発 (○%)」で出す（本人の指示・2026-12-08）。確定なら確定になる最初の攻撃数、乱数なら全部当てたときの確率
+  const sureAt = ps.findIndex(x => x >= 1 - 1e-12) + 1;
+  const kt = sureAt ? `確定 ${sureAt} 発` : p > 0 ? `乱数 ${ps.length} 発 (${pctTxt(p)})` : '落ちない';
+  detailExtra = `${resLine}<div class="mlines">${lines}</div>`;
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
-    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>${resLine}
-    <div class="mlines">${lines}</div><span class="more">詳細 ⌄</span>`;
+    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>${resLine ? '<span class="resmark">定数込み</span>' : ''}<span class="more">詳細 ⌄</span>`;
 }
 
 // ------------------------------------------------------------ 詳細
@@ -623,7 +631,7 @@ function openDetail() {
       <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${(lo / max * 100).toFixed(2)}〜${(hi / max * 100).toFixed(2)}%)</span><span class="ko">${ko}</span></div>
       <div class="chips">${chips}</div>${rolls}</div>`;
   }).join('');
-  openModal('詳細', () => body, false);
+  openModal('詳細', () => (detailExtra ? `<div class="detextra">${detailExtra}</div>` : '') + body, false);
 }
 
 // ------------------------------------------------------------ 選択の窓
