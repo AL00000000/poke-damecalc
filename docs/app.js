@@ -220,7 +220,8 @@ function abilityHtml(side, role) {
   return `<select class="sel" data-act="ability" data-role="${role}">${sp.abilities.map(n => `<option value="${esc(n)}" ${n === side.ability ? 'selected' : ''}>特性：${esc(n)}${rate(n)}</option>`).join('')}</select>`;
 }
 function itemHtml(side, role) {
-  const pool = role === 'att' ? C.ATK_ITEMS : C.DEF_ITEMS;
+  const pool = (role === 'att' ? C.ATK_ITEMS : C.DEF_ITEMS)
+    .filter(([v]) => v !== 'でんきだま' || SP[side.key].base === 'ピカチュウ' || side.item === v);
   const opt = (v, label) => `<option value="${esc(v)}" ${v === side.item ? 'selected' : ''}>${esc(label)}</option>`;
   return `<select class="sel" data-act="item" data-role="${role}">${opt('なし', '持ち物：なし')}${pool.map(([v, l]) => opt(v, l)).join('')}</select>`;
 }
