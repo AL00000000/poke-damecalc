@@ -420,12 +420,12 @@ function capPt(side, k, v) {
   return Math.max(Math.min(v, side.pt[k]), Math.min(v, 66 - others));  // 既に66を超えている分は減らす操作だけ通す
 }
 // 66の上限で止めたときに、止めたことが分かるように出す（本人の指摘・2026-12-08「防御が動かせなくなった」＝合計78で増やせなかった）
-function capToast(el, side) {
+function capToast(el, side, msg = '') {
   const r = el.getBoundingClientRect(), t = Object.values(side.pt).reduce((a, b) => a + b, 0);
   document.querySelectorAll('.captoast').forEach(x => x.remove());
   const d = document.createElement('div');
   d.className = 'captoast';
-  d.textContent = t >= 66 ? `合計が${t}で66${t > 66 ? 'を超えている' : 'に達している'}ので増やせません。どこかを減らすか「66の上限を解除」` : `残り${66 - t}までしか増やせません`;
+  d.textContent = msg || (t >= 66 ? `合計が${t}で66${t > 66 ? 'を超えている' : 'に達している'}ので増やせません。どこかを減らすか「66の上限を解除」` : `残り${66 - t}までしか増やせません`);
   d.style.left = Math.max(8, Math.min(innerWidth - 340, r.left + r.width / 2 - 160)) + 'px';
   d.style.top = (r.bottom + 6) + 'px';
   document.body.appendChild(d);
@@ -458,7 +458,7 @@ function panelHtml(side, role, sk, title) {
     return `<div class="prow ${k === 'S' ? 'has-vs' : ''}">${vs}<span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
       <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
       <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">
-      <span class="ppm"><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="32" title="32にする（合計66を超えても32にする）">32</button></span>${nat}</div>`;
+      <span class="ppm"><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button><button class="pz" data-act="ptset" data-cap="1" data-role="${role}" data-s="${k}" data-v="32" title="32にする（合計66を超える分は止まる）">32</button></span>${nat}</div>`;
   }).join('');
   // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
   const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
@@ -1086,13 +1086,16 @@ function onClick(e) {
     case 'pt': {
       const want = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d));
       side.pt[el.dataset.s] = el.dataset.nocap ? want : capPt(side, el.dataset.s, want);  // 真ん中のカードは66で止めない・左右の配分パネルだけ止める（本人の指示・2026-12-08）
-      if (side.pt[el.dataset.s] !== want) { const at = el; requestAnimationFrame(() => capToast(at.isConnected ? at : document.querySelector(`[data-act="pt"][data-role="${role}"][data-s="${el.dataset.s}"][data-d="1"]`) || at, side)); }
+      if (side.pt[el.dataset.s] !== want) { const at = el; setTimeout(() => capToast(at.isConnected ? at : document.querySelector(`[data-act="pt"][data-role="${role}"][data-s="${el.dataset.s}"][data-d="1"]`) || at, side), 0); }
       if (role === 'att') syncSame(); break;
     }
-    // 両端の配分パネルの32ボタンは合計66の上限を気にせずそのまま32にする（上限で止まるのは＋−とスライダーだけ。本人の指示・2026-12-08）
-    // 32ボタンは66で止めない。以前は真ん中のカードの32だけ止めていたが、本人の指示（2026-12-08「真ん中の2つの方は、動かせないようにする機能、いらない」）で外した。
-    // 66で止めるのは左右の配分パネルの＋−とスライダーだけ（data-cap は今は使っていない）
-    case 'ptset': side.pt[el.dataset.s] = el.dataset.cap ? capPt(side, el.dataset.s, +el.dataset.v) : Math.max(0, Math.min(32, +el.dataset.v)); if (role === 'att') syncSame(); break;
+    // 66で止めるのは左右の配分パネルの＋−・スライダー・32（data-cap）。真ん中のカードは止めない（本人の指示・2026-12-08）
+    case 'ptset': {
+      const want = Math.max(0, Math.min(32, +el.dataset.v));
+      side.pt[el.dataset.s] = el.dataset.cap ? capPt(side, el.dataset.s, want) : want;
+      if (side.pt[el.dataset.s] !== want) { const s0 = el.dataset.s; const got = side.pt[s0]; setTimeout(() => capToast(document.querySelector(`[data-act="ptset"][data-cap][data-role="${role}"][data-s="${s0}"]`) || el, side, got > 0 ? `合計66までなので${s0}は${got}で止めました（「66の上限を解除」で32まで入る）` : ''), 0); }
+      if (role === 'att') syncSame(); break;
+    }
     case 'nolimit': state.noLimit = !state.noLimit; break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;
