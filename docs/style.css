@@ -348,3 +348,9 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .resadd:hover { border-color: #1f6feb; color: #1f6feb; }
 .resline { font-size: 12px; color: #92400e; background: #fffbeb; border-radius: 5px; padding: 3px 8px; margin-top: 4px; }
 .ck.disg { color: #6d28d9; font-weight: 700; }
+
+/* 66の上限で止めたとき */
+.captoast { position: fixed; z-index: 50; width: 320px; background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; box-shadow: 0 4px 14px #0002; pointer-events: none; animation: capin .15s ease-out; }
+@keyframes capin { from { opacity: 0; transform: translateY(-4px); } }
+.ptotal.blocked { animation: capshake .35s; }
+@keyframes capshake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }

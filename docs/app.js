@@ -416,6 +416,19 @@ function capPt(side, k, v) {
   const others = Object.entries(side.pt).reduce((t, [kk, x]) => t + (kk === k ? 0 : x), 0);
   return Math.max(Math.min(v, side.pt[k]), Math.min(v, 66 - others));  // 既に66を超えている分は減らす操作だけ通す
 }
+// 66の上限で止めたときに、止めたことが分かるように出す（本人の指摘・2026-12-08「防御が動かせなくなった」＝合計78で増やせなかった）
+function capToast(el, side) {
+  const r = el.getBoundingClientRect(), t = Object.values(side.pt).reduce((a, b) => a + b, 0);
+  document.querySelectorAll('.captoast').forEach(x => x.remove());
+  const d = document.createElement('div');
+  d.className = 'captoast';
+  d.textContent = t >= 66 ? `合計が${t}で66${t > 66 ? 'を超えている' : 'に達している'}ので増やせません。どこかを減らすか「66の上限を解除」` : `残り${66 - t}までしか増やせません`;
+  d.style.left = Math.max(8, Math.min(innerWidth - 340, r.left + r.width / 2 - 160)) + 'px';
+  d.style.top = (r.bottom + 6) + 'px';
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 2600);
+  document.querySelectorAll('[data-total]').forEach(x => { if ((x.dataset.total === 'def' ? state.def : state.attacks[+x.dataset.total.slice(3)]?.side) === side) { x.classList.remove('blocked'); void x.offsetWidth; x.classList.add('blocked'); } });
+}
 function phHtml(side, role) {
   const list = MEM.ph[side.key] || [];
   // 「配分の履歴」ボタンを押したときだけ一覧を出す（本人の指示・2026-12-08）。開閉は攻撃側・防御側で別に覚える
@@ -1019,7 +1032,12 @@ function onClick(e) {
     case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
-    case 'pt': side.pt[el.dataset.s] = capPt(side, el.dataset.s, side.pt[el.dataset.s] + +el.dataset.d); if (role === 'att') syncSame(); break;
+    case 'pt': {
+      const want = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d));
+      side.pt[el.dataset.s] = capPt(side, el.dataset.s, want);
+      if (side.pt[el.dataset.s] !== want) { const at = el; requestAnimationFrame(() => capToast(at.isConnected ? at : document.querySelector(`[data-act="pt"][data-role="${role}"][data-s="${el.dataset.s}"][data-d="1"]`) || at, side)); }
+      if (role === 'att') syncSame(); break;
+    }
     // 両端の配分パネルの32ボタンは合計66の上限を気にせずそのまま32にする（上限で止まるのは＋−とスライダーだけ。本人の指示・2026-12-08）
     // 真ん中の攻撃側・防御側の32ボタンだけは66で止まる（data-cap。本人の指示・2026-12-08「真ん中の方の攻撃側と防御側についてだけは、引っかかるように」）
     case 'ptset': side.pt[el.dataset.s] = el.dataset.cap ? capPt(side, el.dataset.s, +el.dataset.v) : Math.max(0, Math.min(32, +el.dataset.v)); if (role === 'att') syncSame(); break;
@@ -1072,7 +1090,7 @@ function onInput(e) {
     pickCard(el);
     const side = sideOf(el.dataset.role), s = el.dataset.s;
     side.pt[s] = capPt(side, s, +el.value);
-    if (side.pt[s] !== +el.value) el.value = side.pt[s];  // 66で止めたらつまみも戻す
+    if (side.pt[s] !== +el.value) { el.value = side.pt[s]; capToast(el, side); }  // 66で止めたらつまみも戻し、止めたことを知らせる
     if (el.dataset.role === 'att') syncSame();
     if (state.cur !== before) renderPanels();  // 別の攻撃カードを触ったら左のパネルをそのカードに切り替える
     refreshLive(el);
