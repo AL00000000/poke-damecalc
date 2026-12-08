@@ -548,6 +548,7 @@ function renderResult() {
 }
 // 定数込みの説明と攻撃ごとの行は「詳細」の中に出す（本人の指示・2026-12-08）
 let detailExtra = '';
+let lastKo = null;  // 結果欄に出した数字（メモはこれを使う＝定数・複数攻撃込みで結果欄と同じになる）
 function renderResultInner() {
   detailExtra = '';
   const d = sideForCalc(state.def);
@@ -579,6 +580,7 @@ function renderResultInner() {
   }
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   detailExtra = resLine;
+  lastKo = { lo, hi, text: ko.text, multi: false, res: resActive() };
   $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
     <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}${resLine ? '<span class="resmark">定数込み</span>' : ''}<span class="more">詳細 ⌄</span>`;
 }
@@ -608,6 +610,7 @@ function renderResultMulti(max, hp) {
   const sureAt = ps.findIndex(x => x >= 1 - 1e-12) + 1;
   const kt = sureAt ? `確定 ${sureAt} 発` : p > 0 ? `乱数 ${ps.length} 発 (${pctTxt(p)})` : '落ちない';
   detailExtra = `${resLine}<div class="mlines">${lines}</div>`;
+  lastKo = { lo: tlo, hi: thi, text: kt, multi: true, res: resActive() };
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
     <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>${resLine ? '<span class="resmark">定数込み</span>' : ''}<span class="more">詳細 ⌄</span>`;
@@ -739,7 +742,11 @@ function memoLine(role) {
   if (res.needPower || res.eff === 0) return '';
   const d = sideForCalc(state.def), max = C.stat(SP[d.key], d, 'H'), hp = d.hpNow;
   const pc = x => (x / max * 100).toFixed(1);
-  const ko = koText(C.dist(res.hits, hp), hp).text.replace(/ /g, '');
+  renderResult();  // 結果欄の数字（定数・複数攻撃込み）をそろえてから使う
+  const L = lastKo || { lo: sumMin(res.hits), hi: sumMax(res.hits), text: koText(C.dist(res.hits, hp), hp).text };
+  const ko = L.text.replace(/ /g, '');
+  // 定数込みなら何込みかを添える（オボンのみ・すなあらし など）
+  const resTags = L.res ? [...new Set(resSteps(1).map(x => x.name.replace(/\(.*\)$/, '')))].concat(resSitrus() ? ['オボンのみ'] : []) : [];
   const nat = side => { const n = natName(side.nat); return n === '補正なし' ? '' : n; };
   const rk = (side, ks) => ks.filter(k => side.rank[k]).map(k => k + (side.rank[k] > 0 ? '+' : '') + side.rank[k]).join(' ');
   const phys = mv.cat !== 'S';
@@ -747,10 +754,12 @@ function memoLine(role) {
   const aDesc = `${nat(as)}${ak}${as.pt[ak]}${rk(as, [ak]) ? ' ' + rk(as, [ak]) : ''}`;
   const dKeys = ['H', phys ? 'B' : 'D'];
   const dDesc = `${nat(d)}${dKeys.map(k => k + d.pt[k]).join(' ')}${rk(d, [dKeys[1]]) ? ' ' + rk(d, [dKeys[1]]) : ''}`;
-  const extra = [a.crit ? '急所' : '', hp < max ? `残りHP${hp}` : ''].filter(Boolean).join('・');
-  const tail = `${pc(sumMin(res.hits))}〜${pc(sumMax(res.hits))}% ${ko}${extra ? '（' + extra + '）' : ''}`;
-  if (role === 'def') return `${memoItem(as, 'att', mv.cat)}${SP[as.key].name}（${aDesc}）の${a.move} ${tail}`;
-  return `${a.move}で${memoItem(d, 'def')}${SP[d.key].name}（${dDesc}）に ${tail}`;
+  const extra = [a.crit ? '急所' : '', hp < max ? `残りHP${hp}` : '', resTags.length ? resTags.join('・') + '込み' : ''].filter(Boolean).join('・');
+  const tail = `${L.multi ? '合計' : ''}${pc(L.lo)}〜${pc(L.hi)}% ${ko}${extra ? '（' + extra + '）' : ''}`;
+  // 攻撃が2つ以上なら「じしん+じしん」のように全部の技を書く（違うポケモンの攻撃は名前も添える）
+  const moves = L.multi ? state.attacks.map(x => (x.side.key !== as.key ? SP[x.side.key].name + 'の' : '') + x.move).join('+') : a.move;
+  if (role === 'def') return `${memoItem(as, 'att', mv.cat)}${SP[as.key].name}（${aDesc}）の${moves} ${tail}`;
+  return `${moves}で${memoItem(d, 'def')}${SP[d.key].name}（${dDesc}）に ${tail}`;
 }
 async function toMemo(role, el) {
   const side = role === 'att' ? atk().side : state.def;
