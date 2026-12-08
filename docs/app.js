@@ -759,7 +759,10 @@ function memoLine(role) {
   const extra = [a.crit ? '急所' : '', hp < max ? `残りHP${hp}` : '', resTags.length ? resTags.join('・') + '込み' : ''].filter(Boolean).join('・');
   const tail = `${L.multi ? '合計' : ''}${pc(L.lo)}〜${pc(L.hi)}% ${ko}${extra ? '（' + extra + '）' : ''}`;
   // 攻撃が2つ以上なら「じしん+じしん」のように全部の技を書く（違うポケモンの攻撃は名前も添える）
-  const moves = L.multi ? state.attacks.map(x => (x.side.key !== as.key ? SP[x.side.key].name + 'の' : '') + x.move).join('+') : a.move;
+  // 同じ技は「じしん×2」とまとめる（本人の指示・2026-12-08）
+  const cnt = new Map();
+  if (L.multi) for (const x of state.attacks) { const nm = (x.side.key !== as.key ? SP[x.side.key].name + 'の' : '') + x.move; cnt.set(nm, (cnt.get(nm) || 0) + 1); }
+  const moves = L.multi ? [...cnt].map(([nm, n]) => n > 1 ? `${nm}×${n}` : nm).join('+') : a.move;
   if (role === 'def') return `${memoItem(as, 'att', mv.cat)}${aDesc}の${moves} ${tail}`;
   return `${moves}で${memoItem(d, 'def')}${dDesc}に ${tail}`;
 }
