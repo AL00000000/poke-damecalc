@@ -269,8 +269,8 @@ function openModal(title, fn, searchable = true) {
 function closeModal() { $('modal').hidden = true; modalRender = null; }
 let pickRole = 'att';
 
-function monTile(s, cur) {
-  return `<div class="tile ${s.key === cur ? 'cur' : ''}" data-act="setmon" data-key="${s.key}" title="${esc(s.name)}">
+function monTile(s, cur, out) {
+  return `<div class="tile ${s.key === cur ? 'cur' : ''} ${out ? 'out' : ''}" data-act="setmon" data-key="${s.key}" title="${esc(s.name)}">
     ${s.rank && !s.mega ? `<span class="rk">${s.rank}</span>` : ''}
     ${s.icon ? `<img src="icons/${s.icon}" loading="lazy" alt="">` : '<div style="height:52px"></div>'}<div class="nm">${esc(s.name)}</div></div>`;
 }
@@ -280,10 +280,25 @@ function monPicker(q) {
   const hit = s => !k || kata(s.name).includes(k) || kata(s.base).includes(k);
   const ranked = SORTED.filter(s => s.rank && hit(s));
   const rest = SORTED.filter(s => !s.rank && hit(s));
-  return `${ranked.length ? `<div class="sec">使用率順（シーズン${D.season}・シングル。メガは元の姿の隣）</div><div class="grid">${ranked.map(s => monTile(s, cur)).join('')}</div>` : ''}
-    ${rest.length ? `<div class="sec">使用率に入っていないポケモン（図鑑順）</div><div class="grid">${rest.map(s => monTile(s, cur)).join('')}</div>` : ''}
+  // 検索中は並べ方を気にせず一覧で出す
+  if (k) return `${ranked.length ? `<div class="grid">${ranked.map(s => monTile(s, cur)).join('')}</div>` : ''}
+    ${rest.length ? `<div class="sec">使用率に入っていないポケモン</div><div class="grid">${rest.map(s => monTile(s, cur)).join('')}</div>` : ''}
     ${!ranked.length && !rest.length ? '<div class="sec">見つかりません</div>' : ''}`;
+  // 上位10位まではそのまま。その下はタイプ別に使用率順（11位以下の2タイプのポケモンは両方のタイプに入る。本人の指示・2026-12-08）
+  const top = SORTED.filter(s => s.rank && s.rank <= 10);
+  const btns = [['', 'すべてのタイプ'], ...C.TYPES.map(t => [t, C.TYPE_JA[t]])].map(([t, n]) =>
+    `<button class="tbtn ${monType === t ? 'on' : ''}" data-act="montype" data-t="${t}" ${t ? `style="--c:${C.TYPE_COLOR[t]}"` : ''}>${n}</button>`).join('');
+  const sections = (monType ? [monType] : C.TYPES).map(t => {
+    // 上位10位に出したポケモン（そのメガも）はタイプ別には出さない（本人の指示・2026-12-08）
+    const list = SORTED.filter(s => s.types.includes(t) && !(s.rank && s.rank <= 10));
+    const inR = list.filter(s => s.rank), out = list.filter(s => !s.rank);
+    return `<div class="sec">${tchip(t)} <span style="font-weight:400;color:#6b7280">${inR.length}匹${out.length ? `＋圏外${out.length}匹` : ''}</span></div>
+      <div class="grid">${inR.map(s => monTile(s, cur)).join('')}${out.map(s => monTile(s, cur, true)).join('')}</div>`;
+  }).join('');
+  return `<div class="sec">使用率 上位10位（シーズン${D.season}・シングル。メガは元の姿の隣）</div><div class="grid">${top.map(s => monTile(s, cur)).join('')}</div>
+    <div class="tbtns">${btns}</div>${sections}`;
 }
+let monType = '';
 
 let showAllMoves = false;
 function moveTile(n, rate) {
@@ -339,7 +354,8 @@ function onClick(e) {
       closeModal(); break;
     }
     case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
-    case 'allmoves': showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
+    case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
+    case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'tmpl': applyTemplate(side); break;
     case 'pt': side.pt[el.dataset.s] = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d)); break;
     case 'nat': {

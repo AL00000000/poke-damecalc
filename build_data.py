@@ -118,12 +118,14 @@ def main() -> int:
 
     # 使用率
     usage = {}
+    all_items = {}  # 持ち物は全部（メガストーンの判定用。usage 側は上位8つだけ）
     data_date = None
     for key, rank in ranking.items():
         f = USAGE / f"{key}_s{season}_r0.json"
         if not f.exists():
             continue
         u = load(f)
+        all_items[key] = [(i["name"], i["rate"]) for i in u.get("items", [])]
         usage[key] = {
             "rank": rank,
             "moves": [[m["name"], m["rate"]] for m in u.get("moves", [])][:12],
@@ -150,7 +152,15 @@ def main() -> int:
             im.save(dst, optimize=True)
         u = usage.get(key)
         # メガは使用率が元の姿に付くので、並びは元の姿の順位を借りる
-        rank = (u or {}).get("rank") or (usage.get(base_key) or {}).get("rank")
+        rank = (u or {}).get("rank")
+        if sp["is_mega"] and not rank:
+            # メガは、元の姿の持ち物にそのメガストーンが入っているときだけ元の姿の順位を借りる。
+            # 使われていないメガ（例: ガブリアスナイトＺだけ使われる時のメガガブリアス）は圏外扱い（本人の指示・2026-12-08）
+            bu = usage.get(base_key) or {}
+            suf = sp["name_ja"][-1] if sp["name_ja"][-1] in "ＸＹＺ" else ""
+            stones = [n for n, r in all_items.get(base_key, []) if "ナイト" in n and r > 0]
+            if any((n[-1] == suf) if suf else (n[-1] not in "ＸＹＺ") for n in stones):
+                rank = bu.get("rank")
         out_species.append({
             "key": key, "name": sp["name_ja"], "base": sp["base_ja"], "mega": sp["is_mega"],
             "types": sp["types"], "stats": sp["stats"], "abilities": sp["abilities_ja"],
