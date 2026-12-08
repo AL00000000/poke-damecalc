@@ -607,16 +607,18 @@ async function toMemo(role, el) {
   const side = role === 'att' ? atk().side : state.def;
   const text = memoLine(role);
   if (!text) { flashEnv([{ text: 'ダメージが出ない計算なのでメモしませんでした' }]); return; }
-  return sendMemo(side, text, el);
+  // 欄：攻撃側＝物理ならA・特殊ならC、防御側＝物理ならHB・特殊ならHD（本人の依頼・2026-12-08「A- HB C- HD- S」）
+  const sp = D.moves[atk().move]?.cat === 'S';
+  return sendMemo(side, text, el, '', role === 'att' ? (sp ? 'C' : 'A') : (sp ? 'HD' : 'HB'));
 }
-async function sendMemo(side, text, el, pre = '') {
+async function sendMemo(side, text, el, pre = '', cat = '') {
   const nn = natName(side.nat);
   const mon = { species: SP[side.key].name, points: { ...side.pt }, nature: nn === '補正なし' ? '' : nn, ability: side.ability, item: '' };
   try {
-    const r = await fetch(BUILDER + '/api/intent_add', { method: 'POST', body: JSON.stringify({ mon, text }) });
+    const r = await fetch(BUILDER + '/api/intent_add', { method: 'POST', body: JSON.stringify({ mon, text, cat }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error);
-    flashEnv([{ text: `${pre}${j.where}の調整意図に「${text}」を足しました${j.exact ? '' : '（配分か性格が違う型です）'}` }]);
+    flashEnv([{ text: `${pre}${j.where}の調整意図の${cat || ''}欄に「${text}」を足しました${j.exact ? '' : '（配分か性格が違う型です）'}` }]);
     if (el) { el.classList.add('done'); setTimeout(() => el.classList.remove('done'), 1500); }
   } catch (e) {
     flashEnv([{ text: e.message && !/fetch/i.test(e.message) ? `メモできませんでした: ${e.message}` : '構築ツールが起動していないのでメモできませんでした' }]);
@@ -860,7 +862,7 @@ function onClick(e) {
         adj = `Sを${r.s}にして（S振り${r.p}${r.natChanged ? '・性格をS↑に変更' : ''}）`;
       }
       closeModal(); render();
-      sendMemo(sd, `${el.dataset.line}+${effS(sd) - line}`, null, adj);
+      sendMemo(sd, `${el.dataset.line}+${effS(sd) - line}`, null, adj, 'S');
       return;
     }
     case 'tbput': tbPut(+el.dataset.i); return;
