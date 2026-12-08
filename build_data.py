@@ -172,6 +172,11 @@ def main() -> int:
     js = "window.DATA=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n"
     (DOCS / "data.js").write_text(js, encoding="utf-8")
     print(f"species {len(out_species)} moves {len(moves)} usage {len(usage)} season {season} ({data_date})  {len(js)//1024}KB")
+    try:  # すばやさライン早見表（仮想敵S）も取り直す。取れなくても前の speed.js のまま
+        import build_speed
+        build_speed.main()
+    except Exception as e:  # noqa: BLE001
+        print(f"speed.js は取り直せなかった: {e}")
     return 0
 
 

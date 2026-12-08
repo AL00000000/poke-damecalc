@@ -240,7 +240,7 @@ function flashEnv(msgs) {
   const note = $('envnote');
   note.textContent = msgs.map(m => m.text).join('／');
   note.classList.remove('show'); void note.offsetWidth; note.classList.add('show');
-  for (const m of msgs) { const el = $(m.kind); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  for (const m of msgs) { const el = m.kind && $(m.kind); if (!el) continue; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 }
 ['weather', 'field'].forEach(k => $(k).addEventListener('animationend', e => e.target.classList.remove('flash')));
 function render() {
@@ -324,7 +324,8 @@ function panelHtml(side, role, sk, title) {
   const rows = ['H', 'A', 'B', 'C', 'D', 'S'].map(k => {
     const nat = k === 'H' ? '<span class="pn"></span>' : `<span class="pn">
       <button class="nb ${side.nat[k] === 0.9 ? 'on dn' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 0.9 ? 1 : 0.9}" title="性格で下げる">↓</button><button class="nb ${side.nat[k] === 1.1 ? 'on up' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 1.1 ? 1 : 1.1}" title="性格で上げる">↑</button></span>`;
-    return `<div class="prow"><span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
+    const vs = k === 'S' ? `<button class="vsbtn ${role}" data-act="vsopen" data-role="${role}" title="バトルデータベースのすばやさライン早見表を開き、今のSの位置に赤線を引く。行を押すとその＋1に合わせる">仮想敵S</button>` : '';
+    return `<div class="prow ${k === 'S' ? 'has-vs' : ''}">${vs}<span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
       <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
       <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">
       <span class="ppm"><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="32" title="32にする（合計66を超えても32にする）">32</button></span>${nat}</div>`;
@@ -603,6 +604,49 @@ function speedRefPicker(q) {
   return `<div class="sec">${esc(aSp.name)} の${esc(a.move)}（自分の素早さ ${mySpeed}${a.side.rank.S ? `・ランク${a.side.rank.S > 0 ? '+' : ''}${a.side.rank.S}込み` : ''}）。数字は威力。押すとそのポケモンを防御側に出す</div>
     <div class="srows">${rows || '<span style="color:#9ca3af">なし</span>'}</div>`;
 }
+// 仮想敵S（本人の指示・2026-12-08）：バトルデータベースのすばやさライン早見表（build_speed.py が取り込んだ speed.js）を出し、
+// 今のSの位置に赤線を引く。行を押すと、その実数値＋1になる最小のS振りに合わせる（性格・ランクはそのまま）
+let vsRole = 'att';
+const rankS = (v, r) => (r >= 0 ? Math.floor(v * (2 + r) / 2) : Math.floor(v * 2 / (2 - r)));
+const effS = side => rankS(C.stat(SP[side.key], side, 'S'), side.rank.S || 0);
+function speedLinePicker(q) {
+  const SPD = window.SPEED;
+  if (!SPD) return '<div class="tbnote">早見表のデータ（speed.js）がありません。build_speed.py で取り込んでください</div>';
+  const side = sideOf(vsRole), me = effS(side), k = kata(q);
+  const maxS = fastest(side);  // 最速（S32振り・性格↑1.1倍、ランクは今のまま）。これで＋1に届かない行は押せない（本人の指示・2026-12-08）
+  const who = `${SP[side.key].name}（${vsRole === 'att' ? '攻撃側' : '防御側'}）`;
+  const rows = SPD.rows.map(r => ({ ...r, groups: r.groups.map(g => ({ ...g, mons: g.mons.filter(m => !k || kata(m.name).includes(k)) })).filter(g => g.mons.length) })).filter(r => r.groups.length);
+  let lined = false;
+  const line = `<div class="vsline" id="vsline"><span>今のS ${me}　${esc(who)}${side.rank.S ? `・ランク${side.rank.S > 0 ? '+' : ''}${side.rank.S}込み` : ''}</span></div>`;
+  const body = rows.map(r => {
+    let pre = '';
+    if (!lined && r.s <= me) { lined = true; pre = line; }
+    const chips = r.groups.map(g => `<div class="vsg"><span class="vskind k-${esc(g.kind)}">${esc(g.kind)}</span><span class="vslbl">${esc(g.label)}</span>${g.mons.map(m => {
+      const sp = SP[m.key];
+      return `<span class="vsmon" title="${esc(m.name)}${m.note ? '（' + esc(m.note) + '）' : ''}">${sp && sp.icon ? `<img src="icons/${sp.icon}" alt="">` : ''}${esc(m.name)}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span>`;
+    }).join('')}</div>`).join('');
+    const no = r.s + 1 > maxS;
+    return `${pre}<div class="vsrow ${r.s === me ? 'same' : ''} ${no ? 'unreach' : ''}" data-act="vsset" data-s="${r.s}" data-max="${maxS}" title="${no ? `最速でも ${maxS} までで届かない` : `押すと S ${r.s + 1}（このライン＋1）に合わせる`}"><b class="vss ${r.top ? 'top' : ''}">${r.s}</b><div class="vschips">${chips}</div>${r.s === me ? '<span class="vssame">同速</span>' : ''}</div>`;
+  }).join('') + (lined ? '' : line);
+  return `<div class="sec vshead">${esc(SPD.title)}（${esc(SPD.fetched)} 取得）　<a href="${esc(SPD.url)}" target="_blank" rel="noopener">元のページを開く ↗</a>
+    <br>赤線＝今のS。行を押すとそのライン＋1に合わせる（赤字の数字＝使用率15位までのライン）</div><div class="vsrows">${body}</div>`;
+}
+const fastest = side => effS({ ...side, pt: { ...side.pt, S: 32 }, nat: { ...side.nat, S: 1.1 } });
+// target 以上になる最小のS振りに合わせる。今の性格で届かないときだけ性格をS↑にする（↑だった別の能力は無補正に戻す）
+function setSpeedTo(side, target) {
+  const max = fastest(side);
+  if (max < target) return { ok: false, max };
+  const tryNat = nat => { for (let p = 0; p <= 32; p++) if (effS({ ...side, nat, pt: { ...side.pt, S: p } }) >= target) return p; return null; };
+  let p = tryNat(side.nat), natChanged = false;
+  if (p == null) {
+    const nat = { ...side.nat };
+    for (const k of ['A', 'B', 'C', 'D']) if (nat[k] === 1.1) nat[k] = 1;
+    nat.S = 1.1; side.nat = nat; natChanged = true;
+    p = tryNat(nat);
+  }
+  side.pt.S = p;
+  return { ok: true, p, s: effS(side), natChanged };
+}
 function monPicker(q) {
   const cur = pickRole === 'att' ? atk().side.key : state.def.key;
   const k = kata(q);
@@ -686,6 +730,24 @@ function onClick(e) {
     case 'attdel':
       if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = 0; }
       break;
+    case 'vsopen': {
+      vsRole = role; openModal('仮想敵S（すばやさライン早見表）', speedLinePicker, true);
+      const l = $('vsline'); if (l) l.scrollIntoView({ block: 'center' });
+      return;
+    }
+    case 'vsset': {
+      const sd = sideOf(vsRole), target = +el.dataset.s + 1, r = setSpeedTo(sd, target);
+      if (!r.ok) {  // 届かない行：揺らして行の中に理由を出す（反応がないのではなく、押せないと分かるように。音はなし）
+        el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+        let m = el.querySelector('.vsno'); if (!m) { m = document.createElement('span'); m.className = 'vsno'; el.appendChild(m); }
+        m.textContent = `✕ 届かない（最速でも${r.max}・${target}が要る）`;
+        return;
+      }
+      if (vsRole === 'att') syncSame();
+      closeModal(); render();
+      flashEnv([{ text: `${SP[sd.key].name}のSを${r.s}にしました（${el.dataset.s}＋1・S振り${r.p}${r.natChanged ? '・性格をS↑に変更' : ''}）` }]);
+      return;
+    }
     case 'apref': pickRole = 'def'; openModal(`${atk().move}の威力（参考・使用率順）`, speedRefPicker); return;
     case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
     case 'tobuild':

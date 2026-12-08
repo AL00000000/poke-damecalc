@@ -279,3 +279,39 @@ select.flash { animation: envflash 1.4s ease-out 2; }
   70% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0); background: #fff4d6; border-color: #f5a524; }
   100% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0); }
 }
+
+/* 仮想敵S */
+.prow.has-vs { position: relative; }
+.vsbtn { position: absolute; top: 50%; transform: translateY(-50%); width: 76px; padding: 4px 0; border: 2px solid #d92d20; background: #fff; color: #d92d20; border-radius: 6px; font-size: 12px; font-weight: 800; cursor: pointer; }
+.vsbtn.att { left: -98px; }
+.vsbtn.def { right: -98px; }
+.vsbtn:hover { background: #d92d20; color: #fff; }
+@media (max-width: 1250px) { .vsbtn.att, .vsbtn.def { left: auto; right: 4px; top: -14px; transform: none; padding: 0; width: 64px; } }
+.vshead a { color: #1f6feb; }
+.vsrows { display: flex; flex-direction: column; }
+.vsrow { display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; align-items: start; padding: 5px 6px; border-bottom: 1px solid #f1f3f5; cursor: pointer; }
+.vsrow:hover { background: #fff1f0; }
+.vsrow.same { background: #fff4d6; }
+.vss { font-family: monospace; font-size: 16px; text-align: right; }
+.vss.top { color: #d92d20; }
+.vschips { display: flex; flex-direction: column; gap: 3px; }
+.vsg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+.vskind { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; background: #eef4ff; color: #1f4f9e; }
+.vskind.k-準速 { background: #e6f6fb; color: #0e7490; }
+.vskind.k-無振 { background: #f1f3f5; color: #374151; }
+.vskind.k-最遅 { background: #fff4d6; color: #8a4b00; }
+.vslbl { color: #6b7280; min-width: 92px; }
+.vsmon { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.vsmon img { width: 26px; height: 26px; object-fit: contain; }
+.vsmon small { color: #9ca3af; font-weight: 400; margin-left: 2px; }
+.vssame { font-size: 11px; font-weight: 800; color: #8a4b00; }
+.vsline { position: relative; height: 26px; display: flex; align-items: center; margin: 2px 0; }
+.vsline::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 3px solid #d92d20; }
+.vsline span { position: relative; margin-left: 58px; background: #d92d20; color: #fff; font-weight: 800; font-size: 13px; padding: 1px 10px; border-radius: 4px; }
+
+/* 届かない行（今の性格・ランクのS32振りでも＋1にならない） */
+.vsrow.unreach { cursor: not-allowed; opacity: .45; background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f6f7f9 6px, #f6f7f9 12px); }
+.vsrow.unreach:hover { background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f1f3f5 6px, #f1f3f5 12px); opacity: .6; }
+.vsrow.shake { animation: vsshake .4s ease; opacity: 1; }
+@keyframes vsshake { 0%, 100% { transform: none; } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+.vsno { grid-column: 1 / -1; color: #d92d20; font-weight: 800; font-size: 12px; }
