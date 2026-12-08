@@ -601,8 +601,49 @@ function speedRefPicker(q) {
       <span class="sv"><small>最速 S${fs}</small><b class="${f.power >= 120 ? 'hi' : f.power <= 40 ? 'lo' : ''}">${f.power}</b></span>
       <span class="sv"><small>無振り S${ns}</small><b class="${n.power >= 120 ? 'hi' : n.power <= 40 ? 'lo' : ''}">${n.power}</b></span></div>`;
   }).join('');
-  return `<div class="sec">${esc(aSp.name)} の${esc(a.move)}（自分の素早さ ${mySpeed}${a.side.rank.S ? `・ランク${a.side.rank.S > 0 ? '+' : ''}${a.side.rank.S}込み` : ''}）。数字は威力。押すとそのポケモンを防御側に出す</div>
+  return `${speedBandHtml(a, mv, aSp, list)}<div class="sec">${esc(aSp.name)} の${esc(a.move)}（自分の素早さ ${mySpeed}${a.side.rank.S ? `・ランク${a.side.rank.S > 0 ? '+' : ''}${a.side.rank.S}込み` : ''}）。数字は威力。押すとそのポケモンを防御側に出す</div>
     <div class="srows">${rows || '<span style="color:#9ca3af">なし</span>'}</div>`;
+}
+// 参考の上に「相手の素早さ いくつ〜いくつ → 威力いくつ」の早見を出す（本人の指示・2026-12-08）
+// 自分の素早さはランク込み。相手の素早さは実数値（相手のランク・スカーフは掛けた後の値で読む）
+function speedBands(name, u) {
+  const out = [];
+  const add = (lo, hi, p) => { if (hi == null || lo <= hi) out.push({ lo, hi, p }); };
+  if (name === 'エレキボール') {  // 自分÷相手 が 4倍以上150・3倍以上120・2倍以上80・1倍以上60・それ未満40
+    const c = [Math.floor(u / 4), Math.floor(u / 3), Math.floor(u / 2), u];
+    add(1, c[0], 150); add(c[0] + 1, c[1], 120); add(c[1] + 1, c[2], 80); add(c[2] + 1, c[3], 60); add(u + 1, null, 40);
+  } else {  // ジャイロボール：min(150, floor(25×相手÷自分)+1)
+    for (let p = 1; p < 150; p++) add(Math.max(1, Math.ceil((p - 1) * u / 25)), Math.ceil(p * u / 25) - 1, p);
+    add(Math.ceil(149 * u / 25), null, 150);
+  }
+  return out;
+}
+function speedBandHtml(a, mv, aSp, list) {
+  const u = effS(a.side);
+  let bands = speedBands(mv.name, u);
+  const dS = effS(state.def);
+  if (mv.name === 'ジャイロボール') {
+    // 使用率上位の素早さが入る範囲だけ出す。多すぎるときは威力10ずつにまとめる
+    const ss = list.flatMap(sp => [0, 1].map(f => C.stat(sp, { pt: { S: f ? 32 : 0 }, nat: { S: f ? 1.1 : 1 }, rank: {} }, 'S')));
+    const lo = Math.min(...ss, dS), hi = Math.max(...ss, dS);
+    bands = bands.filter(b => (b.hi == null || b.hi >= lo) && b.lo <= hi);
+    if (bands.length > 40) {
+      const g = [];
+      for (const b of bands) {
+        const key = b.p === 150 ? 150 : Math.floor((b.p - 1) / 10);
+        const last = g[g.length - 1];
+        if (last && last.key === key) { last.hi = b.hi; last.p2 = b.p; } else g.push({ ...b, key, p2: b.p });
+      }
+      bands = g;
+    }
+  }
+  const chips = bands.map(b => {
+    const on = dS >= b.lo && (b.hi == null || dS <= b.hi);
+    const pw = b.p2 != null && b.p2 !== b.p ? `${b.p}〜${b.p2}` : b.p;
+    return `<span class="sband ${on ? 'on' : ''}" ${on ? `title="今の防御側（S${dS}）はここ"` : ''}><small>相手S</small> ${b.lo}${b.hi == null ? '以上' : b.hi === b.lo ? '' : `〜${b.hi}`} <span class="arr">→</span> <b>${pw}</b></span>`;
+  }).join('');
+  return `<div class="sec">相手の素早さと威力（自分のS ${u}${a.side.rank.S ? `・ランク${a.side.rank.S > 0 ? '+' : ''}${a.side.rank.S}込み` : ''}・相手Sは実数値、ランクやスカーフは掛けた後の値で読む${mv.name === 'ジャイロボール' && bands.some(b => b.p2 != null && b.p2 !== b.p) ? '・威力10ごとにまとめて表示' : ''}）</div>
+    <div class="sbands">${chips}</div>`;
 }
 // 仮想敵S（本人の指示・2026-12-08）：バトルデータベースのすばやさライン早見表（build_speed.py が取り込んだ speed.js）を出し、
 // 今のSの位置に赤線を引く。行を押すと、その実数値＋1になる最小のS振りに合わせる（性格・ランクはそのまま）

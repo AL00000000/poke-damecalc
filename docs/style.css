@@ -315,3 +315,11 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .vsrow.shake { animation: vsshake .4s ease; opacity: 1; }
 @keyframes vsshake { 0%, 100% { transform: none; } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
 .vsno { grid-column: 1 / -1; color: #d92d20; font-weight: 800; font-size: 12px; }
+
+/* 参考：相手の素早さ〜威力の早見 */
+.sbands { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 10px; }
+.sband { border: 1px solid #dfe3e8; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sband small { color: #9ca3af; font-size: 10px; }
+.sband .arr { color: #9ca3af; }
+.sband b { font-size: 14px; }
+.sband.on { border-color: #1f6feb; background: #eef4ff; box-shadow: 0 0 0 1px #1f6feb inset; }
