@@ -312,7 +312,7 @@ function runOne(a) {
   const mv = D.moves[a.move];
   const env = { weather: state.weather, field: state.field };
   return C.calc(sideForCalc(a.side), SP[a.side.key], sideForCalc(state.def), SP[state.def.key], mv,
-    { power: a.power, hits: a.hits, crit: a.crit }, env);
+    { power: a.power, hits: a.hits, crit: a.crit, knockItem: a.knockItem !== false, protean: a.protean !== false }, env);
 }
 function koText(one, hp) {
   const r = C.nko(one, hp);
@@ -518,10 +518,19 @@ function attCardHtml(i) {
   const refBtn = ['エレキボール', 'ジャイロボール'].includes(a.move) ? `<button class="apref" data-act="apref" title="使用率順の各ポケモンが最速・S無振りのときの威力">参考</button>`
     : D.moves[a.move]?.weight ? `<button class="apref" data-act="wtref" title="使用率順の各ポケモンの体重と、それぞれへの威力・威力ごとのまとめ">参考</button>` : '';
   const apNote = ap ? `<div class="apnote ${a.power ? 'off' : ''}"><span>${a.power ? `手入力の威力${a.power}を使用中（空にすると自動：${esc(ap.note)}）` : esc(ap.note)}</span>${refBtn}</div>` : '';
+  // はたきおとす：技のすぐ下に「相手が持ち物あり」（既定はあり。本人の指示・2026-12-08）。防御側の持ち物を選んでいればあり固定
+  const dHas = state.def.item && state.def.item !== 'なし';
+  // オン・オフを選ぶ形（本人の指示・2026-12-08「オンオフを選べるような感じ」）
+  const onoff = (act, label, on, lock = '') => `<div class="onoff" ${lock ? `title="${esc(lock)}"` : ''}><span>${label}</span><span class="seg">
+      <button data-act="${act}" data-v="1" class="${on ? 'on' : ''}" ${lock ? 'disabled' : ''}>オン</button><button data-act="${act}" data-v="0" class="${on ? '' : 'on off'}" ${lock ? 'disabled' : ''}>オフ</button></span></div>`;
+  const knock = mv.sp === 'knockoff' ? onoff('knockitem', '相手の持ち物あり（はたきおとす ×1.5）', dHas || a.knockItem !== false, dHas ? '防御側の持ち物を選んでいるので、ありで計算' : '') : '';
+  // リベロ・へんげんじざい：技のタイプがもともと一致でなければ、一致にするかを選ぶ（既定は一致）
+  const pro = ['リベロ', 'へんげんじざい'].includes(s.ability) && !mv.fixed && !SP[s.key].types.includes(mv.type)
+    ? onoff('protean', `${esc(s.ability)}でタイプ一致（×1.5）`, a.protean !== false) : '';
   return `${monHtml(s, 'att')}
     <div class="row"><button class="pickbtn movebtn" data-act="pickmove"><span>${esc(a.move)}</span>${tchip(mv.type)}</button>
       <div class="moveinfo"><label class="ck"><input type="checkbox" data-act="crit" ${a.crit || mv.crit ? 'checked' : ''} ${mv.crit ? 'disabled' : ''}>急所</label>
-        ${hitsSel}<span>${fixedNote} | 威力 <input type="number" min="0" max="999" data-act="power" value="${a.power ?? (ap ? ap.power : (mv.power || ''))}" class="${mv.var && !a.power && !ap && !mv.fixed ? 'need' : ''} ${ap && !a.power ? 'auto' : ''}" placeholder="${mv.fixed ? '-' : '入力'}"></span></div>${apNote}</div>
+        ${hitsSel}<span>${fixedNote} | 威力 <input type="number" min="0" max="999" data-act="power" value="${a.power ?? (ap ? ap.power : (mv.power || ''))}" class="${mv.var && !a.power && !ap && !mv.fixed ? 'need' : ''} ${ap && !a.power ? 'auto' : ''}" placeholder="${mv.fixed ? '-' : '入力'}"></span></div>${knock}${pro}${apNote}</div>
     ${statHtml(s, key, 'att', 'att' + i)}
     ${abilityHtml(s, 'att')}
     ${itemHtml(s, 'att')}
@@ -857,7 +866,7 @@ function frItem(name, role) {
   }
   if (name === 'とつげきチョッキ' || name === 'ふうせん') return name;
   if (C.BERRIES[name]) return 'berry';
-  return 'other';
+  return 'なし';  // 「その他の持ち物」は無くした（はたきおとすは技の下のチェックで決める）
 }
 function frKey(x) {
   if (x.key && SP[x.key]) return x.key;
@@ -889,7 +898,7 @@ function frApply(x) {
     state.def = side;
   }
   closeModal(); render();
-  const keep = x.item && side.item === (role === 'att' ? 'なし' : 'other') ? `（持ち物 ${x.item} は計算に効かないので外しました）` : '';
+  const keep = x.item && side.item === 'なし' ? `（持ち物 ${x.item} は計算に効かないので外しました）` : '';
   flashEnv([{ text: `${sp.name}を${role === 'att' ? '攻撃側' : '防御側'}に呼び出しました：${ptText(side.pt)}・${natName(side.nat)}・${side.ability}${keep}` }]);
 }
 function closeModal() { $('modal').hidden = true; modalRender = null; }
@@ -1109,6 +1118,8 @@ function onClick(e) {
   const act = el.dataset.act, role = el.dataset.role;
   const side = role ? sideOf(role) : null;
   switch (act) {
+    case 'knockitem': atk().knockItem = el.dataset.v === '1'; break;
+    case 'protean': atk().protean = el.dataset.v === '1'; break;
     case 'resadd': { const R = state.res = state.res || {}; (R.custom = R.custom || []).push({ sign: -1, n: 1, m: 16 }); break; }
     case 'resdel': state.res.custom.splice(+el.dataset.i, 1); break;
     case 'attadd': {

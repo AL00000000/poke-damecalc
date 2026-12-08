@@ -379,3 +379,14 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .pendi span { flex: 1; overflow-wrap: anywhere; }
 .pendi button { border: 0; background: none; color: #9ca3af; cursor: pointer; }
 .pendi button:hover { color: #dc2626; }
+
+
+/* オン・オフの切り替え（はたきおとす・リベロ） */
+.onoff { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 13px; color: #374151; }
+.onoff > span:first-child { flex: 1; }
+.onoff .seg { display: inline-flex; border: 1px solid #d0d5dd; border-radius: 6px; overflow: hidden; }
+.onoff .seg button { border: 0; background: #fff; color: #6b7280; padding: 2px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.onoff .seg button + button { border-left: 1px solid #d0d5dd; }
+.onoff .seg button.on { background: #1f6feb; color: #fff; }
+.onoff .seg button.on.off { background: #6b7280; }
+.onoff .seg button:disabled { cursor: not-allowed; opacity: .7; }

@@ -83,7 +83,6 @@ const C = (() => {
     ['とつげきチョッキ', 'とつげきチョッキ（特防×1.5）'],
     ['berry', '半減きのみ（ばつぐんの技を×0.5）'],
     ['ふうせん', 'ふうせん（じめん無効）'],
-    ['other', 'その他の持ち物（はたきおとす用）'],
   ];
 
   const SKINS = { 'スカイスキン': 'Flying', 'フェアリースキン': 'Fairy', 'フリーズスキン': 'Ice', 'エレキスキン': 'Electric', 'ドラゴンスキン': 'Dragon' };
@@ -190,7 +189,8 @@ const C = (() => {
     if (!power) return { hits: [Array(16).fill(0)], eff, notes: ['威力を入れてください'], power: 0, type, cat, needPower: true };
 
     if (mv.sp === 'mistyexplosion' && env.field === 'misty' && a.grounded) bp.push(6144);
-    if (mv.sp === 'knockoff' && d.item && d.item !== 'なし') { bp.push(6144); notes.push('はたきおとす ×1.5'); }
+    // はたきおとす：相手が持ち物を持っていれば1.5倍。持ち物欄で選んでいればあり、「なし」のときは技の下のチェック（o.knockItem・既定あり）で決める
+    if (mv.sp === 'knockoff' && ((d.item && d.item !== 'なし') || o.knockItem)) { bp.push(6144); notes.push('はたきおとす ×1.5'); }
     const flag = mv.flag || '';
     const tech = aAb === 'テクニシャン' && power <= 60;
     if (tech) { bp.push(6144); notes.push('テクニシャン ×1.5'); }
@@ -262,7 +262,8 @@ const C = (() => {
     if (weather === 'rain') wm = type === 'Water' ? 6144 : type === 'Fire' ? 2048 : 4096;
     if (wm === 6144) notes.push('天候 ×1.5'); if (wm === 2048) notes.push('天候 ×0.5');
     let stab = 4096;
-    if (aSp.types.includes(type) || aAb === 'へんげんじざい' || aAb === 'リベロ') stab = aAb === 'てきおうりょく' ? 8192 : 6144;
+    // リベロ・へんげんじざいは画面のチェック（o.protean・既定は一致）で一致にするか選ぶ（本人の指示・2026-12-08）
+    if (aSp.types.includes(type) || ((aAb === 'へんげんじざい' || aAb === 'リベロ') && o.protean !== false)) stab = aAb === 'てきおうりょく' ? 8192 : 6144;
     if (stab !== 4096) notes.push('タイプ一致 ×' + (stab / 4096));
     if (eff !== 1) notes.push('相性 ×' + eff);
     const burn = a.burn && phys && aAb !== 'こんじょう' && mv.sp !== 'facade';
