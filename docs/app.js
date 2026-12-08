@@ -251,7 +251,11 @@ function barHtml(lo, hi, hp, ko) {
   const p = x => Math.min(100, x / hp * 100);
   return `<div class="bar ${ko ? 'ko' : ''}"><div class="lo" style="width:${p(lo)}%"></div><div class="hi" style="left:${p(lo)}%;width:${Math.max(0, p(hi) - p(lo))}%"></div></div>`;
 }
+function setResultHeight() { document.documentElement.style.setProperty('--rh', $('result').offsetHeight + 'px'); }
 function renderResult() {
+  try { return renderResultInner(); } finally { setResultHeight(); }
+}
+function renderResultInner() {
   const d = sideForCalc(state.def);
   const max = C.stat(SP[d.key], d, 'H'), hp = d.hpNow;
   if (state.attacks.length > 1) return renderResultMulti(max, hp);
@@ -276,7 +280,7 @@ function renderResult() {
   }
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
-    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}<span class="more">詳細 ⌃</span>`;
+    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}<span class="more">詳細 ⌄</span>`;
 }
 
 function renderResultMulti(max, hp) {
@@ -295,7 +299,7 @@ function renderResultMulti(max, hp) {
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
     <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>
-    <div class="mlines">${lines}</div><span class="more">詳細 ⌃</span>`;
+    <div class="mlines">${lines}</div><span class="more">詳細 ⌄</span>`;
 }
 
 // ------------------------------------------------------------ 詳細
