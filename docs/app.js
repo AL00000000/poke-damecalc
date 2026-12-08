@@ -188,8 +188,122 @@ function syncSame() {
 function sideForCalc(side) {
   const sp = SP[side.key];
   const max = C.stat(sp, side, 'H');
-  const hpNow = side.hpNow == null ? max : Math.max(1, Math.min(max, side.hpNow));
+  let hpNow = side.hpNow == null ? max : Math.max(1, Math.min(max, side.hpNow));
+  // ミミッキュの「ばけのかわ」：はがれたときの1/8ダメージが入った状態で計算する（本人の指示・2026-12-08）
+  if (side === state.def && side.disguise && isMimikyu(side)) hpNow = Math.max(1, hpNow - Math.floor(max / 8));
   return { ...side, hpNow, hpPct: side.pinch ? 33 : 100 };
+}
+const isMimikyu = side => (SP[side.key].base || SP[side.key].name || '').includes('ミミッキュ') || SP[side.key].name.includes('ミミッキュ');
+
+// ------------------------------------------------------------ 定数ダメージ・回復（本人の指示・2026-12-08）
+// 毎ターン、攻撃のあとに上から順に処理する：すなあらし → グラスフィールド → 持ち物（たべのこし/くろいヘドロ） → やどりぎ → どく/もうどく/やけど → 自分で足したもの。
+// 途中でHPが0になったら、その後の回復は入れない。オボンのみはHPが半分以下になった直後（多段技の途中でも）に1/4回復・1回だけ。
+// 攻撃が1つなら「同じ技を毎ターン使う」、2つ以上ならカードの順に1ターンずつ使うとして、落ちる確率を出す
+const SAND_IMMUNE_AB = ['すながくれ', 'すなかき', 'すなのちから', 'ぼうじん', 'マジックガード'];
+function resAuto(k) {
+  const d = state.def, sp = SP[d.key];
+  if (k === 'sand') {
+    if (state.weather !== 'sand') return { ok: false, why: '天候がすなあらしのときだけ' };
+    if (sp.types.some(t => ['Rock', 'Ground', 'Steel'].includes(t))) return { ok: false, why: 'いわ・じめん・はがねは受けない' };
+    if (SAND_IMMUNE_AB.includes(d.ability)) return { ok: false, why: `${d.ability}で受けない` };
+    return { ok: true };
+  }
+  if (k === 'grassy') {
+    if (state.field !== 'grassy') return { ok: false, why: 'グラスフィールドのときだけ' };
+    if (!d.grounded) return { ok: false, why: '地面にいないので回復しない' };
+    return { ok: true };
+  }
+  return { ok: false };
+}
+function resSteps(turn) {
+  const d = state.def, sp = SP[d.key], R = state.res || {};
+  const max = C.stat(sp, d, 'H');
+  const mg = d.ability === 'マジックガード';
+  const amt = (n, m) => Math.max(1, Math.floor(max * n / m));
+  const out = [];
+  const dmg = (name, v) => { if (!mg) out.push({ name, delta: -v }); };
+  if (R.sand !== false && resAuto('sand').ok) dmg('すなあらし', amt(1, 16));
+  if (R.grassy !== false && resAuto('grassy').ok) out.push({ name: 'グラスフィールド', delta: amt(1, 16) });
+  if (R.hold === 'leftovers') out.push({ name: 'たべのこし', delta: amt(1, 16) });
+  if (R.hold === 'sludge') { if (sp.types.includes('Poison')) out.push({ name: 'くろいヘドロ', delta: amt(1, 16) }); else dmg('くろいヘドロ', amt(1, 8)); }
+  if (R.seed) dmg('やどりぎのタネ', amt(1, 8));
+  if (R.status === 'psn' || R.status === 'tox') {
+    if (d.ability === 'ポイズンヒール') out.push({ name: 'ポイズンヒール', delta: amt(1, 8) });
+    else if (R.status === 'psn') dmg('どく', amt(1, 8));
+    else dmg(`もうどく(${Math.min(turn, 15)}/16)`, amt(Math.min(turn, 15), 16));
+  }
+  if (R.status === 'brn') dmg('やけど', d.ability === 'たいねつ' ? amt(1, 32) : amt(1, 16));
+  for (const c of R.custom || []) {
+    if (!(c.n > 0 && c.m > 0)) continue;
+    if (c.sign < 0) dmg(`ダメージ${c.n}/${c.m}`, amt(c.n, c.m)); else out.push({ name: `回復${c.n}/${c.m}`, delta: amt(c.n, c.m) });
+  }
+  return out;
+}
+const resSitrus = () => (state.res || {}).hold === 'sitrus';
+const resActive = () => resSteps(1).length > 0 || resSitrus();
+// hitsOf(t) = t ターン目の攻撃の各発の16通り（効果なしなら []）。返り値＝各ターンの終わりまでに落ちている確率
+function resKo(hitsOf, turns) {
+  const d = sideForCalc(state.def), max = C.stat(SP[d.key], d, 'H');
+  const sit = resSitrus();
+  const after = (h, b) => {
+    if (h <= 0) return 0;
+    if (h > max) h = max;
+    if (b && h * 2 <= max) { h = Math.min(max, h + Math.floor(max / 4)); b = 0; }
+    return h * 2 + b;
+  };
+  const add = (n, k, p) => n.set(k, (n.get(k) || 0) + p);
+  let m = new Map([[d.hpNow * 2 + (sit ? 1 : 0), 1]]);
+  const out = [];
+  for (let t = 1; t <= turns; t++) {
+    for (const rolls of hitsOf(t)) {
+      const n = new Map();
+      for (const [k, p] of m) { if (k < 2) { add(n, 0, p); continue; } for (const r of rolls) add(n, after((k >> 1) - r, k & 1), p / 16); }
+      m = n;
+    }
+    for (const st of resSteps(t)) {
+      const n = new Map();
+      for (const [k, p] of m) add(n, k < 2 ? 0 : after((k >> 1) + st.delta, k & 1), p);
+      m = n;
+    }
+    out.push(m.get(0) || 0);
+  }
+  return out;
+}
+function koTextRes(hits) {
+  const ps = resKo(() => hits, 10);
+  const n = ps.findIndex(p => p > 0) + 1;
+  if (!n) return { text: '10発でも落ちない', sure: false };
+  if (ps[n - 1] >= 1 - 1e-12) return { text: `確定 ${n} 発`, sure: true, n };
+  return { text: `乱数 ${n} 発 (${pctTxt(ps[n - 1])})`, sure: false, n };
+}
+const pctTxt = p => p < 0.0001 ? '0.01%未満' : (p * 100).toFixed(2) + '%';
+function resSummary() {
+  const st = resSteps(1);
+  const d = sideForCalc(state.def), max = C.stat(SP[d.key], d, 'H');
+  const parts = st.map(x => `${x.name} ${x.delta > 0 ? '+' : '−'}${Math.abs(x.delta)}`);
+  if (st.some(x => x.name.startsWith('もうどく'))) parts.push('（もうどくは毎ターン1/16ずつ増える）');
+  const sit = resSitrus() ? `　オボンのみ：HP半分以下になった直後に +${Math.floor(max / 4)}（1回）` : '';
+  return `${parts.length ? '毎ターン攻撃のあと：' + parts.join(' → ') : ''}${sit}${state.def.ability === 'マジックガード' ? '　マジックガードで定数ダメージは受けない' : ''}`;
+}
+function resHtml() {
+  const R = state.res || {}, d = state.def, sp = SP[d.key], max = C.stat(sp, d, 'H');
+  const amt = (n, m) => Math.max(1, Math.floor(max * n / m));
+  const auto = (k, label, sign) => {
+    const a = resAuto(k);
+    return `<label class="ck ${a.ok ? '' : 'dis'}" title="${a.ok ? '天候・フィールドから自動で入る。外すと入れない' : esc(a.why)}"><input type="checkbox" data-act="resck" data-k="${k}" ${a.ok && R[k] !== false ? 'checked' : ''} ${a.ok ? '' : 'disabled'}>${label} <span class="rv">${sign}${amt(1, 16)}</span></label>`;
+  };
+  const opt = (v, l, cur) => `<option value="${v}" ${v === (cur || '') ? 'selected' : ''}>${l}</option>`;
+  const holdV = R.hold === 'leftovers' ? `+${amt(1, 16)}` : R.hold === 'sludge' ? (sp.types.includes('Poison') ? `+${amt(1, 16)}` : `−${amt(1, 8)}`) : R.hold === 'sitrus' ? `+${amt(1, 4)}（半分以下で1回）` : '';
+  const stV = R.status === 'psn' ? (d.ability === 'ポイズンヒール' ? `+${amt(1, 8)}` : `−${amt(1, 8)}`) : R.status === 'tox' ? (d.ability === 'ポイズンヒール' ? `+${amt(1, 8)}` : `−${amt(1, 16)}, −${amt(2, 16)}, …`) : R.status === 'brn' ? `−${d.ability === 'たいねつ' ? amt(1, 32) : amt(1, 16)}` : '';
+  const custom = (R.custom || []).map((c, i) => `<div class="rescus"><select data-act="rescs" data-i="${i}">${opt('-1', 'ダメージ', String(c.sign))}${opt('1', '回復', String(c.sign))}</select>
+      <input type="number" min="1" data-act="resn" data-i="${i}" value="${c.n || ''}"> / <input type="number" min="1" data-act="resm" data-i="${i}" value="${c.m || ''}">
+      <span class="rv">${c.n > 0 && c.m > 0 ? (c.sign < 0 ? '−' : '+') + amt(c.n, c.m) : ''}</span><button class="resdel" data-act="resdel" data-i="${i}" title="消す">×</button></div>`).join('');
+  return `<div class="res"><div class="restitle">定数ダメージ・回復 <small>毎ターン攻撃のあとに上から順に</small></div>
+    <div class="resrow">${auto('sand', 'すなあらし', '−')}${auto('grassy', 'グラスフィールド', '+')}</div>
+    <div class="resrow"><select data-act="reshold">${opt('', '回復の持ち物：なし', R.hold)}${opt('leftovers', 'たべのこし（1/16回復）', R.hold)}${opt('sludge', 'くろいヘドロ（どく1/16回復・他1/8ダメ）', R.hold)}${opt('sitrus', 'オボンのみ（半分以下で1/4回復）', R.hold)}</select><span class="rv">${holdV}</span></div>
+    <div class="resrow"><label class="ck"><input type="checkbox" data-act="resck" data-k="seed" ${R.seed ? 'checked' : ''}>やどりぎのタネ <span class="rv">−${amt(1, 8)}</span></label>
+      <select data-act="resst">${opt('', '状態異常：なし', R.status)}${opt('psn', 'どく（1/8）', R.status)}${opt('tox', 'もうどく（1/16ずつ増える）', R.status)}${opt('brn', 'やけど（1/16）', R.status)}</select><span class="rv">${stV}</span></div>
+    ${custom}<button class="resadd" data-act="resadd">＋ 定数を足す（16分の1など）</button></div>`;
 }
 function runOne(a) {
   const mv = D.moves[a.move];
@@ -201,7 +315,7 @@ function koText(one, hp) {
   const r = C.nko(one, hp);
   if (!r.n) return { text: '10発でも落ちない', sure: false };
   if (r.p >= 1 - 1e-12) return { text: `確定 ${r.n} 発`, sure: true, n: r.n };
-  return { text: `乱数 ${r.n} 発 (${(r.p * 100).toFixed(2)}%)`, sure: false, n: r.n };
+  return { text: `乱数 ${r.n} 発 (${pctTxt(r.p)})`, sure: false, n: r.n };
 }
 const sumMin = hits => hits.reduce((s, h) => s + h[0], 0);
 const sumMax = hits => hits.reduce((s, h) => s + h[15], 0);
@@ -406,7 +520,8 @@ function defCardHtml() {
     ${['B', 'D'].filter(k => keys.has(k)).map(k => statHtml(d, k, 'def', 'def')).join('')}
     ${abilityHtml(d, 'def')}
     ${itemHtml(d, 'def')}
-    <div class="checks">${ck('def', 'reflect', 'リフレクター', d.reflect)}${ck('def', 'lightscreen', 'ひかりのかべ', d.lightscreen)}${ck('def', 'grounded', '地面にいる', d.grounded)}</div>`;
+    ${resHtml()}
+    <div class="checks">${isMimikyu(d) ? `<label class="ck disg" title="はがれたときの1/8ダメージが入った状態で計算する"><input type="checkbox" data-act="ck" data-role="def" data-k="disguise" ${d.disguise ? 'checked' : ''}>ばけのかわ（−${Math.floor(max / 8)}済み）</label>` : ''}${ck('def', 'reflect', 'リフレクター', d.reflect)}${ck('def', 'lightscreen', 'ひかりのかべ', d.lightscreen)}${ck('def', 'grounded', '地面にいる', d.grounded)}</div>`;
 }
 
 function barHtml(lo, hi, hp, ko) {
@@ -427,7 +542,12 @@ function renderResultInner() {
   let ko = { text: '' };
   if (res.needPower) ko = { text: '威力を入れてください' };
   else if (res.eff === 0) ko = { text: res.notes[0] || '効果なし' };
-  else ko = koText(C.dist(res.hits, hp), hp);
+  else ko = resActive() ? koTextRes(res.hits) : koText(C.dist(res.hits, hp), hp);
+  let resLine = '';
+  if (resActive() && !res.needPower) {
+    const raw = res.eff === 0 ? '' : `　定数なしなら ${koText(C.dist(res.hits, hp), hp).text}`;
+    resLine = `<div class="resline">定数込み｜${esc(resSummary())}${raw}</div>`;
+  }
   let total = '';
   if (state.attacks.length > 1) {
     let all = new Map([[0, 1]]), tlo = 0, thi = 0;
@@ -442,7 +562,7 @@ function renderResultInner() {
   }
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
-    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}<span class="more">詳細 ⌄</span>`;
+    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${resLine}${total}<span class="more">詳細 ⌄</span>`;
 }
 
 function renderResultMulti(max, hp) {
@@ -456,11 +576,18 @@ function renderResultMulti(max, hp) {
     const ko = r.needPower ? '威力を入れてください' : r.eff === 0 ? (r.notes[0] || '効果なし') : koText(C.dist(r.hits, hp), hp).text;
     return `<div class="mline"><span>攻撃${i + 1} ${esc(a.move)}</span><span>${lo}〜${hi} (${pct(lo)}〜${pct(hi)}%)</span><span>${ko}</span></div>`;
   }).join('');
-  const p = all.get(hp) || 0;
-  const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `乱数で落ちる (${(p * 100).toFixed(2)}%)` : '落ちない';
+  let p = all.get(hp) || 0, resLine = '';
+  if (resActive()) {
+    // カードの順に1ターンずつ攻撃し、毎ターン後に定数を入れる
+    const hs = state.attacks.map(a => { const r = runOne(a); return r.eff === 0 || r.needPower ? [] : r.hits; });
+    const raw = p;
+    p = resKo(t => hs[t - 1], hs.length)[hs.length - 1];
+    resLine = `<div class="resline">定数込み（攻撃1→定数→攻撃2→定数…）｜${esc(resSummary())}　定数なしなら ${raw >= 1 - 1e-12 ? '確定' : raw > 0 ? (raw * 100).toFixed(2) + '%' : '落ちない'}</div>`;
+  }
+  const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `乱数で落ちる (${pctTxt(p)})` : '落ちない';
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
-    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>
+    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>${resLine}
     <div class="mlines">${lines}</div><span class="more">詳細 ⌄</span>`;
 }
 
@@ -817,6 +944,8 @@ function onClick(e) {
   const act = el.dataset.act, role = el.dataset.role;
   const side = role ? sideOf(role) : null;
   switch (act) {
+    case 'resadd': { const R = state.res = state.res || {}; (R.custom = R.custom || []).push({ sign: -1, n: 1, m: 16 }); break; }
+    case 'resdel': state.res.custom.splice(+el.dataset.i, 1); break;
     case 'attadd': {
       // 一番下のカードと同じポケモン・同じ設定で1枚足す（技だけ変えればよいように）
       state.attacks.push(JSON.parse(JSON.stringify(state.attacks[state.attacks.length - 1])));
@@ -921,6 +1050,15 @@ function onChange(e) {
   else if (act === 'crit') atk().crit = el.checked;
   else if (act === 'hits') atk().hits = +el.value;
   else if (act === 'power') { const v = parseInt(el.value, 10); const mv = D.moves[atk().move]; const ap = C.autoPower(mv, atk().side, SP[atk().side.key], state.def, SP[state.def.key]); atk().power = !v || (v === mv.power && !mv.var) || (ap && v === ap.power) ? null : v; }
+  else if (act === 'resck' || act === 'reshold' || act === 'resst' || act === 'rescs' || act === 'resn' || act === 'resm') {
+    const R = state.res = state.res || {};
+    const k = el.dataset.k, i = +el.dataset.i;
+    if (act === 'resck') R[k] = k === 'seed' ? el.checked : (el.checked ? null : false);
+    else if (act === 'reshold') R.hold = el.value;
+    else if (act === 'resst') R.status = el.value;
+    else if (act === 'rescs') R.custom[i].sign = +el.value;
+    else R.custom[i][act === 'resn' ? 'n' : 'm'] = Math.max(0, parseInt(el.value, 10) || 0);
+  }
   else if (act === 'hpnow') { const v = parseInt(el.value, 10); state.def.hpNow = v > 0 ? v : null; }
   else if (el.id === 'weather') state.weather = el.value;
   else if (el.id === 'field') state.field = el.value;

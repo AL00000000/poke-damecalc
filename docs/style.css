@@ -330,3 +330,21 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .sband .arr { color: #9ca3af; }
 .sband b { font-size: 14px; }
 .sband.on { border-color: #1f6feb; background: #eef4ff; box-shadow: 0 0 0 1px #1f6feb inset; }
+
+/* 定数ダメージ・回復（防御側の持ち物の下） */
+.res { margin-top: 8px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.restitle { font-weight: 700; font-size: 13px; color: #374151; }
+.restitle small { font-weight: 400; color: #9ca3af; margin-left: 4px; }
+.resrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.resrow select, .rescus select { padding: 2px 4px; border: 1px solid #d0d5dd; border-radius: 5px; font: inherit; font-size: 12px; }
+.res .ck { margin: 0; }
+.res .ck.dis { color: #b0b6bf; }
+.res .rv { color: #6b7280; font-variant-numeric: tabular-nums; font-size: 12px; }
+.rescus { display: flex; align-items: center; gap: 4px; }
+.rescus input { width: 46px; padding: 2px 4px; border: 1px solid #d0d5dd; border-radius: 5px; }
+.resdel { border: 0; background: none; color: #9ca3af; cursor: pointer; font-size: 14px; }
+.resdel:hover { color: #dc2626; }
+.resadd { align-self: flex-start; border: 1px dashed #c7ccd4; background: #fafbfc; color: #4b5563; border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.resadd:hover { border-color: #1f6feb; color: #1f6feb; }
+.resline { font-size: 12px; color: #92400e; background: #fffbeb; border-radius: 5px; padding: 3px 8px; margin-top: 4px; }
+.ck.disg { color: #6d28d9; font-weight: 700; }
