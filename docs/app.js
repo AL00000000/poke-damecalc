@@ -191,6 +191,13 @@ function statHtml(side, s, role, sk) {
       <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
       <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button></div>${nat}</div>`;
 }
+// 能力ポイントは1つ32まで・合計66まで（本人の指示・2026-12-08）。state.noLimit なら合計の上限だけ外す
+function capPt(side, k, v) {
+  v = Math.max(0, Math.min(32, v));
+  if (state.noLimit) return v;
+  const others = Object.entries(side.pt).reduce((t, [kk, x]) => t + (kk === k ? 0 : x), 0);
+  return Math.max(Math.min(v, side.pt[k]), Math.min(v, 66 - others));  // 既に66を超えている分は減らす操作だけ通す
+}
 function panelHtml(side, role, sk, title) {
   const sp = SP[side.key];
   const total = ['H', 'A', 'B', 'C', 'D', 'S'].reduce((t, k) => t + side.pt[k], 0);
@@ -199,10 +206,12 @@ function panelHtml(side, role, sk, title) {
       <button class="nb ${side.nat[k] === 1.1 ? 'on up' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 1.1 ? 1 : 1.1}" title="性格で上げる">↑</button><button class="nb ${side.nat[k] === 0.9 ? 'on dn' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 0.9 ? 1 : 0.9}" title="性格で下げる">↓</button></span>`;
     return `<div class="prow"><span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
       <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
-      <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">${nat}</div>`;
+      <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">
+      <span class="ppm"><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button></span>${nat}</div>`;
   }).join('');
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>${rows}
-    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div>`;
+    <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
+    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>`;
 }
 function abilityHtml(side, role) {
   const sp = SP[side.key];
@@ -326,7 +335,11 @@ function openDetail() {
 
 // ------------------------------------------------------------ 選択の窓
 let modalRender = null;
-function openModal(title, fn, searchable = true) {
+// anchor = {x, y}（クリックした位置）を渡すと、窓の中の最初の候補（使用率1位の技）がその位置に来るように窓を置く（本人の指示・2026-12-08）
+function openModal(title, fn, searchable = true, anchor = null) {
+  const sheet = document.querySelector('#modal .sheet');
+  sheet.classList.toggle('anchored', !!anchor);
+  sheet.style.left = sheet.style.top = sheet.style.maxHeight = '';
   $('modalTitle').textContent = title;
   $('modalSearch').value = '';
   $('modalSearch').style.visibility = searchable ? 'visible' : 'hidden';
@@ -334,7 +347,23 @@ function openModal(title, fn, searchable = true) {
   $('modalBody').innerHTML = fn('');
   $('modal').hidden = false;
   $('modalBody').scrollTop = 0;
-  if (searchable) setTimeout(() => $('modalSearch').focus(), 0);
+  if (anchor) {
+    const first = $('modalBody').querySelector('[data-act=setmove],[data-act=setmon]');
+    const sr = sheet.getBoundingClientRect();
+    const fr = first ? first.getBoundingClientRect() : { left: sr.left + 40, top: sr.top + 80, width: 0, height: 0 };
+    const offX = fr.left + fr.width / 2 - sr.left, offY = fr.top + fr.height / 2 - sr.top;
+    const vw = innerWidth, vh = innerHeight;
+    const left = Math.max(8, Math.min(vw - sr.width - 8, anchor.x - offX));
+    // 下にはみ出すときは窓を上へずらさず高さを縮める（使用率1位がマウスの位置からずれないように）。縮めすぎるときだけずらす
+    let top = Math.max(8, anchor.y - offY);
+    const room = vh - 8 - top;
+    if (sr.height > room) {
+      if (room >= 320) sheet.style.maxHeight = room + 'px';
+      else top = Math.max(8, vh - 8 - Math.min(sr.height, 320)), sheet.style.maxHeight = Math.min(sr.height, 320) + 'px';
+    }
+    sheet.style.left = left + 'px'; sheet.style.top = top + 'px';
+  }
+  if (searchable) setTimeout(() => $('modalSearch').focus({ preventScroll: true }), 0);
 }
 function closeModal() { $('modal').hidden = true; modalRender = null; }
 let pickRole = 'att';
@@ -417,7 +446,7 @@ function onClick(e) {
       if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = 0; }
       break;
     case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
-    case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker); return;
+    case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker, true, { x: e.clientX, y: e.clientY }); return;
     case 'setmon': {
       const key = el.dataset.key;
       if (pickRole === 'att') { const a = atk(); a.side = newSide(key, 'att'); a.move = defaultMove(key); a.power = null; a.hits = null; }
@@ -427,7 +456,8 @@ function onClick(e) {
     case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
-    case 'pt': side.pt[el.dataset.s] = Math.max(0, Math.min(32, side.pt[el.dataset.s] + +el.dataset.d)); if (role === 'att') syncSame(); break;
+    case 'pt': side.pt[el.dataset.s] = capPt(side, el.dataset.s, side.pt[el.dataset.s] + +el.dataset.d); if (role === 'att') syncSame(); break;
+    case 'nolimit': state.noLimit = !state.noLimit; break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;
       side.nat[s] = m;
@@ -465,7 +495,8 @@ function onInput(e) {
     const before = state.cur;
     pickCard(el);
     const side = sideOf(el.dataset.role), s = el.dataset.s;
-    side.pt[s] = +el.value;
+    side.pt[s] = capPt(side, s, +el.value);
+    if (side.pt[s] !== +el.value) el.value = side.pt[s];  // 66で止めたらつまみも戻す
     if (el.dataset.role === 'att') syncSame();
     if (state.cur !== before) renderPanels();  // 別の攻撃カードを触ったら左のパネルをそのカードに切り替える
     refreshLive(el);
