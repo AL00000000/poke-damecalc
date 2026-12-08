@@ -98,7 +98,60 @@ function load() {
   } catch (e) { /* 壊れていたら初期化 */ }
   return initState();
 }
-const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+// ---- 前回の設定と履歴（本人の指示・2026-12-08）
+// mem[種キー] = 最後に使ったときの配分・性格・特性・持ち物（攻撃側/防御側で別）・技。画面を保存するたびに今出ているポケモンぶんを更新する
+// hist = 最近選んだポケモン10体（新しい順）
+const MEM_STORE = 'poke-damecalc-mem';
+let MEM = (() => { try { return JSON.parse(localStorage.getItem(MEM_STORE)) || {}; } catch (e) { return {}; } })();
+MEM.mem = MEM.mem || {}; MEM.hist = MEM.hist || [];
+// 配分の履歴（本人の指示・2026-12-08）：攻守交代・別のポケモンへの切り替えのたびに、その時の配分を1件として種ごとに残す
+MEM.ph = MEM.ph || {};
+function snapshot(side, role) {
+  const list = MEM.ph[side.key] || [];
+  const e = { t: Date.now(), role, pt: { ...side.pt }, nat: { ...side.nat } };
+  const same = list[0] && JSON.stringify(list[0].pt) === JSON.stringify(e.pt) && JSON.stringify(list[0].nat) === JSON.stringify(e.nat);
+  if (same) list[0].t = e.t; else list.unshift(e);  // 直前と同じ配分なら時刻だけ更新（同じものが並ばないように）
+  MEM.ph[side.key] = list.slice(0, 20);
+  localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
+}
+function natName(nat) {
+  const up = Object.keys(nat).find(k => nat[k] === 1.1), dn = Object.keys(nat).find(k => nat[k] === 0.9);
+  if (!up || !dn) return '補正なし';
+  return Object.keys(C.NATURES).find(n => C.NATURES[n][0] === up && C.NATURES[n][1] === dn) || `${up}↑${dn}↓`;
+}
+const ptText = pt => ['H', 'A', 'B', 'C', 'D', 'S'].filter(k => pt[k]).map(k => k + pt[k]).join(' ') || '無振り';
+function remember() {
+  const now = Date.now();
+  const put = (side, extra) => {
+    const m = MEM.mem[side.key] || {};
+    MEM.mem[side.key] = { ...m, pt: { ...side.pt }, nat: { ...side.nat }, ability: side.ability, ...extra, t: now };
+  };
+  state.attacks.forEach(a => put(a.side, { attItem: a.side.item, move: a.move }));
+  put(state.def, { defItem: state.def.item });
+  localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
+}
+function pushHist(key) {
+  MEM.hist = [key, ...MEM.hist.filter(k => k !== key)].slice(0, 10);
+  localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
+}
+// ポケモンを出す：前回の設定があれば復元して印を付ける。返り値 {side, move}
+function makeSide(key, role) {
+  const side = newSide(key, role);
+  const m = MEM.mem[key];
+  let move = role === 'att' ? defaultMove(key) : null;
+  if (m) {
+    side.pt = { ...side.pt, ...m.pt }; side.nat = { ...side.nat, ...m.nat };
+    if (SP[key].abilities.includes(m.ability)) side.ability = m.ability;
+    const it = role === 'att' ? m.attItem : m.defItem;
+    const pool = role === 'att' ? C.ATK_ITEMS : C.DEF_ITEMS;
+    if (it && (it === 'なし' || pool.some(([v]) => v === it))) side.item = it;
+    side.grounded = grounded(SP[key], side.ability) && side.item !== 'ふうせん';
+    if (role === 'att' && m.move && D.moves[m.move]) move = m.move;
+    side.restoredAt = m.t || Date.now();
+  }
+  return { side, move };
+}
+const save = () => { localStorage.setItem(STORE, JSON.stringify(state)); remember(); };
 state = load();
 const atk = () => state.attacks[state.cur];
 
@@ -168,10 +221,17 @@ function render() {
   renderResult();
   save();
 }
+function restoredHtml(side, role) {
+  if (!side.restoredAt) return '';
+  const d = new Date(side.restoredAt);
+  const when = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `<div class="restored"><span>↺ 前回の設定を復元（${when}）</span>
+    <button data-act="unrestore" data-role="${role}">初期値に戻す</button><button data-act="restoreok" data-role="${role}" title="この表示を消す">×</button></div>`;
+}
 function monHtml(side, role) {
   const sp = SP[side.key];
   const u = usageOf(side.key);
-  return `<div class="mon">
+  return `${restoredHtml(side, role)}<div class="mon">
     <div>${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}</div>
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
@@ -198,6 +258,18 @@ function capPt(side, k, v) {
   const others = Object.entries(side.pt).reduce((t, [kk, x]) => t + (kk === k ? 0 : x), 0);
   return Math.max(Math.min(v, side.pt[k]), Math.min(v, 66 - others));  // 既に66を超えている分は減らす操作だけ通す
 }
+function phHtml(side, role) {
+  const list = MEM.ph[side.key] || [];
+  if (!list.length) return '<div class="ph"><div class="phh">配分の履歴</div><div class="phe">攻守交代かポケモンの切り替えで1件ずつ残ります</div></div>';
+  const rows = list.map((e, i) => {
+    const d = new Date(e.t);
+    const when = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const cur = JSON.stringify(e.pt) === JSON.stringify(side.pt) && JSON.stringify(e.nat) === JSON.stringify(side.nat);
+    return `<button class="phr ${cur ? 'cur' : ''}" data-act="applyph" data-role="${role}" data-i="${i}" title="この配分と性格を入れる">
+      <span class="pht">${when} ${e.role === 'att' ? '攻' : '守'}</span><span class="php">${ptText(e.pt)}</span><span class="phn">${natName(e.nat)}</span></button>`;
+  }).join('');
+  return `<div class="ph"><div class="phh">配分の履歴（${list.length}件・押すと入れる）</div><div class="phl">${rows}</div></div>`;
+}
 function panelHtml(side, role, sk, title) {
   const sp = SP[side.key];
   const total = ['H', 'A', 'B', 'C', 'D', 'S'].reduce((t, k) => t + side.pt[k], 0);
@@ -211,7 +283,7 @@ function panelHtml(side, role, sk, title) {
   }).join('');
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
-    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>`;
+    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>${phHtml(side, role)}`;
 }
 function abilityHtml(side, role) {
   const sp = SP[side.key];
@@ -402,9 +474,14 @@ function monPicker(q) {
       <div class="grid">${inR.map(s => monTile(s, cur)).join('')}${out.map(s => monTile(s, cur, true)).join('')}</div>`;
   }).join('');
   return `<div class="sec">使用率 上位10位（シーズン${D.season}・シングル。メガは元の姿の隣）</div><div class="grid">${top.map(s => monTile(s, cur)).join('')}</div>
-    <div class="tbtns">${btns}</div>${sections}`;
+    <div class="tbtns">${btns}</div>${histHtml(cur)}${sections}`;
 }
 let monType = '';
+function histHtml(cur) {
+  const h = MEM.hist.filter(k => SP[k]);
+  if (!h.length) return '';
+  return `<div class="sec">履歴（最近選んだ${h.length}体。前回の設定があれば復元）</div><div class="grid hist">${h.map(k => monTile(SP[k], cur)).join('')}</div>`;
+}
 
 let showAllMoves = false;
 function moveTile(n, rate) {
@@ -456,9 +533,22 @@ function onClick(e) {
     case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker, true, { x: e.clientX, y: e.clientY }); return;
     case 'setmon': {
       const key = el.dataset.key;
-      if (pickRole === 'att') { const a = atk(); a.side = newSide(key, 'att'); a.move = defaultMove(key); a.power = null; a.hits = null; }
-      else state.def = newSide(key, 'def');
+      pushHist(key);
+      snapshot(pickRole === 'att' ? atk().side : state.def, pickRole);
+      if (pickRole === 'att') { const a = atk(), r = makeSide(key, 'att'); a.side = r.side; a.move = r.move; a.power = null; a.hits = null; }
+      else state.def = makeSide(key, 'def').side;
       closeModal(); break;
+    }
+    case 'unrestore': {  // 前回の設定をやめて初期値（バトルデータベース1位）に戻す
+      if (role === 'att') { const a = atk(); a.side = newSide(a.side.key, 'att'); a.move = defaultMove(a.side.key); a.power = null; a.hits = null; }
+      else state.def = newSide(state.def.key, 'def');
+      break;
+    }
+    case 'restoreok': side.restoredAt = null; break;
+    case 'applyph': {
+      const e = (MEM.ph[side.key] || [])[+el.dataset.i];
+      if (e) { side.pt = { ...e.pt }; side.nat = { ...e.nat }; if (role === 'att') syncSame(); }
+      break;
     }
     case 'setmove': { const a = atk(); a.move = el.dataset.name; a.power = null; a.hits = null; closeModal(); break; }
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
@@ -529,8 +619,11 @@ $('result').addEventListener('click', openDetail);
 $('swap').addEventListener('click', () => {
   state.cur = 0;
   const a = atk(), d = state.def;
-  const na = newSide(d.key, 'att'), nd = newSide(a.side.key, 'def');
-  a.side = na; a.move = defaultMove(na.key); a.power = null; a.hits = null; state.def = nd;
+  remember();
+  snapshot(a.side, 'att'); snapshot(d, 'def');  // 攻守交代も1件として残す
+  const ra = makeSide(d.key, 'att'), rd = makeSide(a.side.key, 'def');
+  ra.side.restoredAt = rd.side.restoredAt = null;  // 入れ替えは今の設定を持っていくだけなので印は出さない
+  a.side = ra.side; a.move = ra.move; a.power = null; a.hits = null; state.def = rd.side;
   render();
 });
 $('reset').addEventListener('click', () => { state = initState(); render(); });
