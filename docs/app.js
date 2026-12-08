@@ -255,7 +255,7 @@ function statHtml(side, s, role, sk) {
     <div class="lbl">${STAT_JA[s]}　<span data-lbl="${sk}-${s}">${v} (${side.pt[s]})</span></div>
     <div class="slider"><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
       <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
-      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="32" title="32にする（合計66を超えるときは残りぶんまで）">32</button></div>${nat}</div>`;
+      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="32" title="32にする（合計66を超えても32にする）">32</button></div>${nat}</div>`;
 }
 // 能力ポイントは1つ32まで・合計66まで（本人の指示・2026-12-08）。state.noLimit なら合計の上限だけ外す
 function capPt(side, k, v) {
@@ -289,7 +289,7 @@ function panelHtml(side, role, sk, title) {
     return `<div class="prow"><span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
       <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
       <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">
-      <span class="ppm"><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="32" title="32にする（合計66を超えるときは残りぶんまで）">32</button></span>${nat}</div>`;
+      <span class="ppm"><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="-1" title="1下げる">−</button><button data-act="pt" data-role="${role}" data-s="${k}" data-d="1" title="1上げる">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${k}" data-v="32" title="32にする（合計66を超えても32にする）">32</button></span>${nat}</div>`;
   }).join('');
   // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
   const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
@@ -682,7 +682,8 @@ function onClick(e) {
     case 'montype': monType = el.dataset.t; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'allmoves':showAllMoves = el.checked; $('modalBody').innerHTML = modalRender($('modalSearch').value); return;
     case 'pt': side.pt[el.dataset.s] = capPt(side, el.dataset.s, side.pt[el.dataset.s] + +el.dataset.d); if (role === 'att') syncSame(); break;
-    case 'ptset': side.pt[el.dataset.s] = capPt(side, el.dataset.s, +el.dataset.v); if (role === 'att') syncSame(); break;
+    // 32ボタンは合計66の上限を気にせずそのまま32にする（上限で止まるのは＋−とスライダーだけ。本人の指示・2026-12-08）
+    case 'ptset': side.pt[el.dataset.s] = Math.max(0, Math.min(32, +el.dataset.v)); if (role === 'att') syncSame(); break;
     case 'nolimit': state.noLimit = !state.noLimit; break;
     case 'nat': {
       const s = el.dataset.s, m = +el.dataset.m;
