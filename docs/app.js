@@ -261,7 +261,11 @@ function capPt(side, k, v) {
 }
 function phHtml(side, role) {
   const list = MEM.ph[side.key] || [];
-  if (!list.length) return '<div class="ph"><div class="phh">配分の履歴</div><div class="phe">攻守交代かポケモンの切り替えで1件ずつ残ります</div></div>';
+  // 「配分の履歴」ボタンを押したときだけ一覧を出す（本人の指示・2026-12-08）。開閉は攻撃側・防御側で別に覚える
+  const open = !!(state.phOpen && state.phOpen[role]);
+  const btn = `<button class="phtog ${open ? 'open' : ''}" data-act="phtoggle" data-role="${role}">${open ? '▾' : '▸'} 配分の履歴（${list.length}件）</button>`;
+  if (!open) return `<div class="ph">${btn}</div>`;
+  if (!list.length) return `<div class="ph">${btn}<div class="phe">攻守交代かポケモンの切り替えで1件ずつ残ります</div></div>`;
   const rows = list.map((e, i) => {
     const d = new Date(e.t);
     const when = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -269,7 +273,7 @@ function phHtml(side, role) {
     return `<button class="phr ${cur ? 'cur' : ''}" data-act="applyph" data-role="${role}" data-i="${i}" title="この配分と性格を入れる">
       <span class="pht">${when} ${e.role === 'att' ? '攻' : '守'}</span><span class="php">${ptText(e.pt)}</span><span class="phn">${natName(e.nat)}</span></button>`;
   }).join('');
-  return `<div class="ph"><div class="phh">配分の履歴（${list.length}件・押すと入れる）</div><div class="phl">${rows}</div></div>`;
+  return `<div class="ph">${btn}<div class="phe">押すとその配分と性格を入れる</div><div class="phl">${rows}</div></div>`;
 }
 function panelHtml(side, role, sk, title) {
   const sp = SP[side.key];
@@ -546,6 +550,7 @@ function onClick(e) {
       break;
     }
     case 'restoreok': side.restoredAt = null; break;
+    case 'phtoggle': state.phOpen = { ...(state.phOpen || {}), [role]: !(state.phOpen && state.phOpen[role]) }; break;
     case 'applyph': {
       const e = (MEM.ph[side.key] || [])[+el.dataset.i];
       if (e) { side.pt = { ...e.pt }; side.nat = { ...e.nat }; if (role === 'att') syncSame(); }

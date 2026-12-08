@@ -188,3 +188,9 @@ select.sel { width: 100%; border: 1px solid #d0d5dd; background: #fff; border-ra
 .phr .pht { color: #6b7280; }
 .phr .php { font-weight: 700; }
 .phr .phn { color: #6b7280; }
+
+/* 配分の履歴の開閉ボタン */
+.phtog { width: 100%; text-align: left; border: 1px solid #d0d5dd; background: #f9fafb; border-radius: 6px; padding: 5px 8px; font-size: 12px; font-weight: 700; color: #374151; cursor: pointer; }
+.phtog:hover { background: #f0f4ff; border-color: #5b8def; }
+.phtog.open { margin-bottom: 4px; }
+.ph .phe { margin-bottom: 4px; }
