@@ -31,3 +31,10 @@ for ($i = 0; $i -lt 40; $i++) {
         $true }, [IntPtr]::Zero) | Out-Null
     if ($script:found) { break }
 }
+# 見つけた直後に Chrome が前回の大きさへ戻すことがあるので、少し待ってもう一度最大化する
+Start-Sleep -Milliseconds 1200
+[DcWin]::EnumWindows({ param($h, $l)
+    $sb = New-Object System.Text.StringBuilder 256
+    [void][DcWin]::GetWindowText($h, $sb, 256)
+    if ([DcWin]::IsWindowVisible($h) -and $sb.ToString() -eq $title) { [void][DcWin]::ShowWindow($h, 3) }
+    $true }, [IntPtr]::Zero) | Out-Null

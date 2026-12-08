@@ -57,14 +57,19 @@ select.sel { width: 100%; border: 1px solid #d0d5dd; background: #fff; border-ra
 .hpnow { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: #374151; font-size: 13px; }
 .hpnow input { width: 70px; padding: 2px 6px; border: 1px solid #d0d5dd; border-radius: 5px; }
 
-.env { display: flex; gap: 8px; margin-bottom: 12px; }
+/* 上の段：天候・フィールド｜結果（真ん中・縦に太め）｜全部リセット。段ごと上に固定（本人の指示・2026-12-08） */
+.env { display: flex; gap: 12px; margin-bottom: 12px; align-items: center; position: sticky; top: 0; z-index: 20; background: #f6f7f9; padding: 8px 0; }
 .env select { border: 1px solid #d0d5dd; background: #fff; border-radius: 8px; padding: 7px 10px; }
-.ghost { border: 1px solid #d0d5dd; background: #fff; border-radius: 8px; padding: 7px 10px; cursor: pointer; margin-left: auto; color: #6b7280; }
+.ghost { border: 1px solid #d0d5dd; background: #fff; border-radius: 8px; padding: 7px 10px; cursor: pointer; color: #6b7280; }
 .spacer { height: 40px; }
 
 /* 下の結果バー */
 /* 結果は上に固定（本人の指示・2026-12-08）。下に流れるカードやパネルはこの高さ(--rh)ぶん下で止まる */
-.result { position: sticky; top: 0; margin-bottom: 12px; background: #fff; border: 1px solid #d0d5dd; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.12); padding: 12px 16px; cursor: pointer; z-index: 4; }
+.result { position: relative; flex: 1; max-width: 820px; margin: 0 auto; min-height: 104px; background: #fff; border: 1px solid #d0d5dd; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.12); padding: 16px 22px; cursor: pointer; }
+.result .bar { height: 18px; border-radius: 9px; }
+.result .rline { margin-top: 12px; }
+.result .rline .dmg { font-size: 26px; }
+.result .rline .ko { font-size: 18px; }
 .bar { position: relative; height: 10px; background: #eef0f3; border-radius: 5px; overflow: hidden; }
 .bar .lo { position: absolute; left: 0; top: 0; bottom: 0; background: #f28705; }
 .bar .hi { position: absolute; top: 0; bottom: 0; background: #fbd29b; }

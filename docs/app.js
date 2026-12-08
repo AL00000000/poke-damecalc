@@ -251,7 +251,7 @@ function barHtml(lo, hi, hp, ko) {
   const p = x => Math.min(100, x / hp * 100);
   return `<div class="bar ${ko ? 'ko' : ''}"><div class="lo" style="width:${p(lo)}%"></div><div class="hi" style="left:${p(lo)}%;width:${Math.max(0, p(hi) - p(lo))}%"></div></div>`;
 }
-function setResultHeight() { document.documentElement.style.setProperty('--rh', $('result').offsetHeight + 'px'); }
+function setResultHeight() { document.documentElement.style.setProperty('--rh', $('result').closest('.env').offsetHeight + 'px'); }
 function renderResult() {
   try { return renderResultInner(); } finally { setResultHeight(); }
 }
