@@ -81,7 +81,6 @@ const C = (() => {
   ];
   const DEF_ITEMS = [
     ['とつげきチョッキ', 'とつげきチョッキ（特防×1.5）'],
-    ['しんかのきせき', 'しんかのきせき（防御・特防×1.5）'],
     ['berry', '半減きのみ（ばつぐんの技を×0.5）'],
     ['ふうせん', 'ふうせん（じめん無効）'],
     ['other', 'その他の持ち物（はたきおとす用）'],
@@ -253,7 +252,6 @@ const C = (() => {
     if (weather === 'sand' && defKey === 'D' && dSp.types.includes('Rock')) { defStat = Math.floor(defStat * 1.5); notes.push('すなあらし 特防×1.5'); }
     if (weather === 'snow' && defKey === 'B' && dSp.types.includes('Ice')) { defStat = Math.floor(defStat * 1.5); notes.push('ゆき 防御×1.5'); }
     if (d.item === 'とつげきチョッキ' && defKey === 'D' && !phys) { dm.push(6144); notes.push('チョッキ ×1.5'); }
-    if (d.item === 'しんかのきせき') { dm.push(6144); notes.push('しんかのきせき ×1.5'); }
     if (dAb === 'ファーコート' && phys) { dm.push(8192); notes.push('ファーコート ×2'); }
     if (dAb === 'ふしぎなうろこ' && phys && d.status) { dm.push(6144); notes.push('ふしぎなうろこ ×1.5'); }
     defStat = Math.max(1, applyMod(defStat, chain(dm)));

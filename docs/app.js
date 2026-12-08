@@ -533,7 +533,7 @@ function builderItem() {
     if (it === 'x11') return cat === 'S' ? 'ものしりメガネ' : 'ちからのハチマキ';
     return '';
   }
-  return ['とつげきチョッキ', 'しんかのきせき', 'ふうせん'].includes(it) ? it : '';
+  return ['とつげきチョッキ', 'ふうせん'].includes(it) ? it : '';
 }
 function tbPayload() {
   const side = tbSide(), nn = natName(side.nat);
@@ -583,7 +583,7 @@ async function tbPut(slot) {
 function memoItem(side, role, cat) {
   const it = side.item;
   if (role === 'att') return { choice: cat === 'S' ? 'メガネ' : '鉢巻', x13: '珠', x11: cat === 'S' ? '眼鏡' : '鉢巻(1.1)', でんきだま: 'でんきだま' }[it] || '';
-  return { とつげきチョッキ: 'チョッキ', しんかのきせき: '輝石', ふうせん: '風船' }[it] || '';
+  return { とつげきチョッキ: 'チョッキ', ふうせん: '風船' }[it] || '';
 }
 function memoLine(role) {
   const a = atk(), mv = D.moves[a.move], res = runOne(a);
