@@ -230,11 +230,15 @@ function restoredHtml(side, role) {
   return `<span class="restored" title="${when} の設定を復元"><span>↺ 前回の設定</span>
     <button data-act="unrestore" data-role="${role}" title="初期値（バトルデータベース1位）に戻す">初期値へ</button><button data-act="restoreok" data-role="${role}" title="この表示を消す">×</button></span>`;
 }
+// アイコンの下の外部リンク（本人の指示・2026-12-08）。ポケ徹は姿違い・メガを yakkun.js の対応表で引く
+const yakkunUrl = sp => `https://yakkun.com/ch/zukan/${(window.YAKKUN || {})[sp.key] || 'n' + parseInt(sp.key, 10)}`;
+const pokedbUrl = sp => `https://champs.pokedb.tokyo/pokemon/show/${D.usage[sp.key] ? sp.key : (BASE_KEY[sp.key] || sp.key)}?season=${D.season}&rule=0`;
 function monHtml(side, role) {
   const sp = SP[side.key];
   const u = usageOf(side.key);
   return `<div class="mon">
-    <div>${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}</div>
+    <div class="monpic">${sp.icon ? `<img src="icons/${sp.icon}" alt="">` : '<div class="noimg">画像なし</div>'}
+      <div class="extlinks"><a href="${yakkunUrl(sp)}" target="_blank" rel="noopener" title="ポケ徹（チャンピオンズ図鑑）">ポケ徹</a><a href="${pokedbUrl(sp)}" target="_blank" rel="noopener" title="バトルデータベース（シーズン${D.season}・シングル）">バトルDB</a></div></div>
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
       <div class="types">${sp.types.map(tchip).join('')}${restoredHtml(side, role)}</div>
@@ -337,10 +341,13 @@ function attCardHtml(i) {
     ? `<label>回数 <select data-act="hits">${Array.from({ length: mv.hitRange[1] - mv.hitRange[0] + 1 }, (_, i) => mv.hitRange[0] + i).map(n => `<option ${n === (a.hits || mv.hits) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : '';
   const pinch = ['もうか', 'げきりゅう', 'しんりょく', 'むしのしらせ'].includes(s.ability) ? ck('att', 'pinch', 'HP1/3以下', s.pinch) : '';
   const fixedNote = mv.fixed ? '固定ダメージ' : `${mv.cat === 'P' ? '物理' : '特殊'}${mv.contact ? '・接触' : ''}`;
+  const ap = C.autoPower(mv, s, SP[s.key], state.def, SP[state.def.key]);  // 体重・素早さで決まる威力
+  const refBtn = ['エレキボール', 'ジャイロボール'].includes(a.move) ? `<button class="apref" data-act="apref" title="使用率順の各ポケモンが最速・S無振りのときの威力">参考</button>` : '';
+  const apNote = ap ? `<div class="apnote ${a.power ? 'off' : ''}"><span>${a.power ? `手入力の威力${a.power}を使用中（空にすると自動：${esc(ap.note)}）` : esc(ap.note)}</span>${refBtn}</div>` : '';
   return `${monHtml(s, 'att')}
     <div class="row"><button class="pickbtn movebtn" data-act="pickmove"><span>${esc(a.move)}</span>${tchip(mv.type)}</button>
       <div class="moveinfo"><label class="ck"><input type="checkbox" data-act="crit" ${a.crit || mv.crit ? 'checked' : ''} ${mv.crit ? 'disabled' : ''}>急所</label>
-        ${hitsSel}<span>${fixedNote} | 威力 <input type="number" min="0" max="999" data-act="power" value="${a.power ?? (mv.power || '')}" class="${mv.var && !a.power && !mv.weight && !mv.fixed ? 'need' : ''}" placeholder="${mv.weight ? '体重' : mv.fixed ? '-' : '入力'}"></span></div></div>
+        ${hitsSel}<span>${fixedNote} | 威力 <input type="number" min="0" max="999" data-act="power" value="${a.power ?? (ap ? ap.power : (mv.power || ''))}" class="${mv.var && !a.power && !ap && !mv.fixed ? 'need' : ''} ${ap && !a.power ? 'auto' : ''}" placeholder="${mv.fixed ? '-' : '入力'}"></span></div>${apNote}</div>
     ${statHtml(s, key, 'att', 'att' + i)}
     ${abilityHtml(s, 'att')}
     ${itemHtml(s, 'att')}
@@ -536,6 +543,25 @@ function monTile(s, cur, out) {
     ${s.rank && !s.mega ? `<span class="rk">${s.rank}</span>` : ''}
     ${s.icon ? `<img src="icons/${s.icon}" loading="lazy" alt="">` : '<div style="height:52px"></div>'}<div class="nm">${esc(s.name)}</div></div>`;
 }
+// 参考：エレキボール・ジャイロボールの威力を、使用率順の各ポケモンが最速（S32・↑補正）とS無振り（補正なし）のときで出す（本人の指示・2026-12-08）
+// 自分の素早さは今の配分・性格・ランクのまま。押すとそのポケモンを防御側に出す
+function speedRefPicker(q) {
+  const a = atk(), mv = D.moves[a.move], aSp = SP[a.side.key];
+  const k = kata(q);
+  const tgt = (sp, fast) => ({ pt: { H: 0, A: 0, B: 0, C: 0, D: 0, S: fast ? 32 : 0 }, nat: { A: 1, B: 1, C: 1, D: 1, S: fast ? 1.1 : 1 }, rank: { A: 0, B: 0, C: 0, D: 0, S: 0 } });
+  const list = SORTED.filter(s => s.rank != null && (!k || kata(s.name).includes(k) || kata(s.base).includes(k)));
+  const mySpeed = C.stat(aSp, a.side, 'S');
+  const rows = list.map(sp => {
+    const f = C.autoPower(mv, a.side, aSp, tgt(sp, true), sp), n = C.autoPower(mv, a.side, aSp, tgt(sp, false), sp);
+    const fs = C.stat(sp, tgt(sp, true), 'S'), ns = C.stat(sp, tgt(sp, false), 'S');
+    return `<div class="srow ${sp.key === state.def.key ? 'cur' : ''}" data-act="setmon" data-key="${sp.key}" title="押すと防御側に出す">
+      <span class="srk">${sp.rank}</span>${sp.icon ? `<img src="icons/${sp.icon}" loading="lazy" alt="">` : '<span></span>'}<span class="snm">${esc(sp.name)}</span>
+      <span class="sv"><small>最速 S${fs}</small><b class="${f.power >= 120 ? 'hi' : f.power <= 40 ? 'lo' : ''}">${f.power}</b></span>
+      <span class="sv"><small>無振り S${ns}</small><b class="${n.power >= 120 ? 'hi' : n.power <= 40 ? 'lo' : ''}">${n.power}</b></span></div>`;
+  }).join('');
+  return `<div class="sec">${esc(aSp.name)} の${esc(a.move)}（自分の素早さ ${mySpeed}${a.side.rank.S ? `・ランク${a.side.rank.S > 0 ? '+' : ''}${a.side.rank.S}込み` : ''}）。数字は威力。押すとそのポケモンを防御側に出す</div>
+    <div class="srows">${rows || '<span style="color:#9ca3af">なし</span>'}</div>`;
+}
 function monPicker(q) {
   const cur = pickRole === 'att' ? atk().side.key : state.def.key;
   const k = kata(q);
@@ -619,6 +645,7 @@ function onClick(e) {
     case 'attdel':
       if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = 0; }
       break;
+    case 'apref': pickRole = 'def'; openModal(`${atk().move}の威力（参考・使用率順）`, speedRefPicker); return;
     case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
     case 'tobuild':
       Object.assign(TB, { role, card: state.cur, done: '', withMove: false });
@@ -678,7 +705,7 @@ function onChange(e) {
   else if (act === 'ck') side[el.dataset.k] = el.checked;
   else if (act === 'crit') atk().crit = el.checked;
   else if (act === 'hits') atk().hits = +el.value;
-  else if (act === 'power') { const v = parseInt(el.value, 10); const mv = D.moves[atk().move]; atk().power = !v || (v === mv.power && !mv.var) ? null : v; }
+  else if (act === 'power') { const v = parseInt(el.value, 10); const mv = D.moves[atk().move]; const ap = C.autoPower(mv, atk().side, SP[atk().side.key], state.def, SP[state.def.key]); atk().power = !v || (v === mv.power && !mv.var) || (ap && v === ap.power) ? null : v; }
   else if (act === 'hpnow') { const v = parseInt(el.value, 10); state.def.hpNow = v > 0 ? v : null; }
   else if (el.id === 'weather') state.weather = el.value;
   else if (el.id === 'field') state.field = el.value;

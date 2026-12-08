@@ -108,6 +108,36 @@ const C = (() => {
     return r >= 5 ? 120 : r >= 4 ? 100 : r >= 3 ? 80 : r >= 2 ? 60 : 40;
   }
 
+  // ポケモンが決まれば決まる威力（本人の指示・2026-12-08）：体重の技と、素早さの比で決まるエレキボール・ジャイロボール。
+  // 返り値 {power, note}（note は「何倍から何倍未満なので威力いくつ」）。素早さはランク込み。スカーフ・まひ・追い風などは入れていない
+  const r2 = x => (Math.round(x * 100) / 100).toFixed(2);
+  function autoPower(mv, a, aSp, d, dSp) {
+    if (mv.weight === 'target') {
+      const kg = dSp.kg, P = weightPower('target', 0, kg);
+      const band = [[0, 10], [10, 25], [25, 50], [50, 100], [100, 200], [200, null]].find(([lo, hi]) => kg >= lo && (hi == null || kg < hi));
+      return { power: P, note: `相手 ${kg}kg（${band[1] == null ? '200kg以上' : `${band[0]}kg以上${band[1]}kg未満`}）→ 威力${P}` };
+    }
+    if (mv.weight === 'ratio') {
+      const r = aSp.kg / dSp.kg, P = weightPower('ratio', aSp.kg, dSp.kg);
+      const band = r >= 5 ? '5倍以上' : r >= 4 ? '4倍以上5倍未満' : r >= 3 ? '3倍以上4倍未満' : r >= 2 ? '2倍以上3倍未満' : '2倍未満';
+      return { power: P, note: `体重比 ${r2(r)}倍（自分 ${aSp.kg}kg ÷ 相手 ${dSp.kg}kg・${band}）→ 威力${P}` };
+    }
+    const sp = (s, side) => rankStat(stat(s, side, 'S'), side.rank.S || 0);
+    if (mv.name === 'エレキボール') {
+      const u = sp(aSp, a), t = sp(dSp, d), r = u / t;
+      const P = r >= 4 ? 150 : r >= 3 ? 120 : r >= 2 ? 80 : r >= 1 ? 60 : 40;
+      const band = r >= 4 ? '4倍以上' : r >= 3 ? '3倍以上4倍未満' : r >= 2 ? '2倍以上3倍未満' : r >= 1 ? '1倍以上2倍未満' : '1倍未満';
+      return { power: P, note: `素早さ ${u} ÷ 相手 ${t} = ${r2(r)}倍（${band}）→ 威力${P}` };
+    }
+    if (mv.name === 'ジャイロボール') {
+      const u = sp(aSp, a), t = sp(dSp, d), r = t / u;
+      const P = Math.min(150, Math.floor(25 * t / u) + 1);
+      const band = P >= 150 ? '5.96倍以上' : `${r2((P - 1) / 25)}倍以上${r2(P / 25)}倍未満`;
+      return { power: P, note: `相手の素早さ ${t} ÷ 自分 ${u} = ${r2(r)}倍（${band}）→ 威力${P}（25×倍率+1、最大150）` };
+    }
+    return null;
+  }
+
   // a/d = 画面の状態（側）, aSp/dSp = 図鑑, mv = 技データ, o = {name, power, hits, crit}, env = {weather, field}
   // 返り値: {hits: [[16乱数]...], eff, notes: [...], atk, def, power, type, cat}
   function calc(a, aSp, d, dSp, mv, o, env) {
@@ -148,9 +178,9 @@ const C = (() => {
     }
 
     // 威力
-    if (mv.weight && o.power == null) {
-      power = weightPower(mv.weight, aSp.kg, dSp.kg);
-      notes.push(`体重で威力${power}`);
+    if (o.power == null) {
+      const ap = autoPower(mv, a, aSp, d, dSp);
+      if (ap) { power = ap.power; notes.push(ap.note); }
     }
     if (mv.sp === 'storedpower' && o.power == null) {
       power = 20 + 20 * ['A', 'B', 'C', 'D', 'S'].reduce((s, k) => s + Math.max(0, a.rank[k] || 0), 0);
@@ -321,6 +351,6 @@ const C = (() => {
   }
 
   return { TYPES, TYPE_JA, TYPE_COLOR, NATURES, TYPE_ITEMS, BERRIES, ATK_ITEMS, DEF_ITEMS, IDX,
-    stat, hpStat, otherStat, effectiveness, calc, dist, conv, nko };
+    stat, hpStat, otherStat, effectiveness, calc, dist, conv, nko, autoPower };
 })();
 window.C = C;

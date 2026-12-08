@@ -225,3 +225,31 @@ select.sel { width: 100%; border: 1px solid #d0d5dd; background: #fff; border-ra
 /* H=B+D の警告 */
 .hbdwarn { margin-top: 8px; font-size: 12px; font-weight: 700; color: #8a4b00; background: #fff4d6; border: 1px solid #f5a524; border-radius: 6px; padding: 5px 8px; line-height: 1.5; }
 .hbdwarn span { font-weight: 400; color: #6b4a1a; }
+
+/* ポケ徹・バトルデータベースのリンク（アイコンの下） */
+.monpic { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.extlinks { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.extlinks a { display: block; text-align: center; font-size: 10px; line-height: 15px; border: 1px solid #d0d5dd; border-radius: 4px; color: #374151; text-decoration: none; background: #fff; white-space: nowrap; }
+.extlinks a:hover { border-color: #1f6feb; color: #1f6feb; }
+/* 体重・素早さで決まる威力の説明 */
+.apnote { margin-top: 4px; font-size: 12px; color: #1f4f9e; background: #eef4ff; border-radius: 5px; padding: 3px 8px; }
+.apnote.off { color: #6b7280; background: #f3f4f6; }
+.moveinfo input.auto { background: #eef4ff; border-color: #9db8f0; }
+
+/* エレキボール・ジャイロボールの参考 */
+.apnote { display: flex; align-items: center; gap: 8px; }
+.apnote span { flex: 1; }
+.apref { border: 1px solid #1f6feb; background: #fff; color: #1f6feb; border-radius: 5px; padding: 1px 10px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.apref:hover { background: #1f6feb; color: #fff; }
+.srows { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 4px 10px; }
+.srow { display: grid; grid-template-columns: 26px 36px 1fr 74px 84px; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid #edf0f3; border-radius: 6px; cursor: pointer; font-size: 12px; }
+.srow:hover { border-color: #1f6feb; background: #f5f8ff; }
+.srow.cur { border-color: #111; }
+.srow img { width: 36px; height: 36px; object-fit: contain; }
+.srow .srk { color: #9ca3af; text-align: right; }
+.srow .snm { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .sv { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
+.srow .sv small { color: #9ca3af; font-size: 10px; }
+.srow .sv b { font-size: 16px; }
+.srow .sv b.hi { color: #d92d20; }
+.srow .sv b.lo { color: #9ca3af; }
