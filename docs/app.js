@@ -100,18 +100,18 @@ const sumMax = hits => hits.reduce((s, h) => s + h[15], 0);
 
 // ------------------------------------------------------------ 描画
 function render() {
-  renderTabs();
-  $('attCard').innerHTML = attCardHtml();
+  // 攻撃はカードを縦に積む。一番下の＋で同じポケモンのカードをもう1枚足す（ムーンフォース＋アクアジェットのような合計を見る用。本人の指示・2026-12-08）
+  const n = state.attacks.length;
+  $('atts').innerHTML = state.attacks.map((a, i) => `<section class="card att" data-card="${i}">
+      ${n > 1 ? `<div class="cardhead"><b>攻撃${i + 1}</b><button class="del" data-act="attdel" title="この攻撃を消す">×</button></div>` : ''}
+      ${attCardHtml(i)}</section>`).join('')
+    + `<button class="addatt" data-act="attadd">＋ 攻撃をもう1回分たす</button>`;
   $('defCard').innerHTML = defCardHtml();
   $('weather').value = state.weather;
   $('field').value = state.field;
   $('meta').textContent = `使用率: シーズン${D.season}・シングル（${D.dataDate || '-'}）`;
   renderResult();
   save();
-}
-function renderTabs() {
-  const t = state.attacks.map((a, i) => `<button data-act="tab" data-i="${i}" class="${i === state.cur ? 'on' : ''}">${i + 1}：${esc(a.move)}</button>`).join('');
-  $('tabs').innerHTML = `<button class="pm" data-act="tabdel" title="この攻撃を消す">−</button>${t}<button class="pm" data-act="tabadd" title="攻撃を足す（合計で何発か見る）">＋</button>`;
 }
 function monHtml(side, role) {
   const sp = SP[side.key];
@@ -149,8 +149,8 @@ function itemHtml(side, role) {
 }
 function ck(role, key, label, on) { return `<label class="ck"><input type="checkbox" data-act="ck" data-role="${role}" data-k="${key}" ${on ? 'checked' : ''}>${label}</label>`; }
 
-function attCardHtml() {
-  const a = atk(), s = a.side, mv = D.moves[a.move];
+function attCardHtml(i) {
+  const a = state.attacks[i], s = a.side, mv = D.moves[a.move];
   const key = mv.sp === 'bodypress' ? 'B' : mv.cat === 'P' ? 'A' : 'C';
   const hitsSel = mv.hitRange && mv.hitRange[0] !== mv.hitRange[1]
     ? `<label>回数 <select data-act="hits">${Array.from({ length: mv.hitRange[1] - mv.hitRange[0] + 1 }, (_, i) => mv.hitRange[0] + i).map(n => `<option ${n === (a.hits || mv.hits) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : '';
@@ -166,13 +166,14 @@ function attCardHtml() {
     <div class="checks">${ck('att', 'burn', 'やけど', s.burn)}${ck('att', 'charge', 'じゅうでん', s.charge)}${ck('att', 'flashfire', 'もらいび', s.flashfire)}${ck('att', 'grounded', '地面にいる', s.grounded)}${pinch}</div>`;
 }
 function defCardHtml() {
-  const d = state.def, a = atk(), mv = D.moves[a.move];
-  const key = (mv.cat === 'P' || mv.sp === 'psyshock') ? 'B' : 'D';
+  const d = state.def;
+  // 攻撃が物理と特殊に分かれていれば防御と特防の両方を出す
+  const keys = new Set(state.attacks.map(a => { const mv = D.moves[a.move]; return (mv.cat === 'P' || mv.sp === 'psyshock') ? 'B' : 'D'; }));
   const max = C.stat(SP[d.key], d, 'H');
   return `${monHtml(d, 'def')}
     ${statHtml(d, 'H', 'def')}
     <div class="hpnow">残りHP <input type="number" min="1" max="${max}" data-act="hpnow" value="${d.hpNow ?? ''}" placeholder="${max}（満タン）"> / ${max}</div>
-    ${statHtml(d, key, 'def')}
+    ${['B', 'D'].filter(k => keys.has(k)).map(k => statHtml(d, k, 'def')).join('')}
     ${abilityHtml(d, 'def')}
     ${itemHtml(d, 'def')}
     <div class="checks">${ck('def', 'reflect', 'リフレクター', d.reflect)}${ck('def', 'lightscreen', 'ひかりのかべ', d.lightscreen)}${ck('def', 'grounded', '地面にいる', d.grounded)}</div>`;
@@ -185,7 +186,8 @@ function barHtml(lo, hi, hp, ko) {
 function renderResult() {
   const d = sideForCalc(state.def);
   const max = C.stat(SP[d.key], d, 'H'), hp = d.hpNow;
-  const res = runOne(atk());
+  if (state.attacks.length > 1) return renderResultMulti(max, hp);
+  const res = runOne(state.attacks[0]);
   const lo = sumMin(res.hits), hi = sumMax(res.hits);
   const pct = x => (x / max * 100).toFixed(1);
   let ko = { text: '' };
@@ -207,6 +209,25 @@ function renderResult() {
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
     <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}<span class="more">詳細 ⌃</span>`;
+}
+
+function renderResultMulti(max, hp) {
+  const pct = x => (x / max * 100).toFixed(1);
+  let all = new Map([[0, 1]]), tlo = 0, thi = 0;
+  const lines = state.attacks.map((a, i) => {
+    const r = runOne(a);
+    all = C.conv(all, C.dist(r.hits, hp), hp);
+    const lo = sumMin(r.hits), hi = sumMax(r.hits);
+    tlo += lo; thi += hi;
+    const ko = r.needPower ? '威力を入れてください' : r.eff === 0 ? (r.notes[0] || '効果なし') : koText(C.dist(r.hits, hp), hp).text;
+    return `<div class="mline"><span>攻撃${i + 1} ${esc(a.move)}</span><span>${lo}〜${hi} (${pct(lo)}〜${pct(hi)}%)</span><span>${ko}</span></div>`;
+  }).join('');
+  const p = all.get(hp) || 0;
+  const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `乱数で落ちる (${(p * 100).toFixed(1)}%)` : '落ちない';
+  const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
+  $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
+    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>
+    <div class="mlines">${lines}</div><span class="more">詳細 ⌃</span>`;
 }
 
 // ------------------------------------------------------------ 詳細
@@ -307,20 +328,21 @@ function movePicker(q) {
 
 // ------------------------------------------------------------ 操作
 const sideOf = role => (role === 'att' ? atk().side : state.def);
+function pickCard(el) { const c = el.closest('[data-card]'); if (c) state.cur = +c.dataset.card; }
 function onClick(e) {
   const el = e.target.closest('[data-act]');
   if (!el) return;
+  pickCard(el);
   const act = el.dataset.act, role = el.dataset.role;
   const side = role ? sideOf(role) : null;
   switch (act) {
-    case 'tab': state.cur = +el.dataset.i; break;
-    case 'tabadd': {
-      const a = atk();
-      state.attacks.push(JSON.parse(JSON.stringify(a)));
+    case 'attadd': {
+      // 一番下のカードと同じポケモン・同じ設定で1枚足す（技だけ変えればよいように）
+      state.attacks.push(JSON.parse(JSON.stringify(state.attacks[state.attacks.length - 1])));
       state.cur = state.attacks.length - 1; break;
     }
-    case 'tabdel':
-      if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = Math.max(0, state.cur - 1); }
+    case 'attdel':
+      if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = 0; }
       break;
     case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
     case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker); return;
@@ -350,6 +372,7 @@ function onClick(e) {
 }
 function onChange(e) {
   const el = e.target, act = el.dataset.act, role = el.dataset.role;
+  pickCard(el);
   const side = role ? sideOf(role) : null;
   if (act === 'ability') { side.ability = el.value; side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん'; }
   else if (act === 'item') { side.item = el.value; side.grounded = grounded(SP[side.key], side.ability) && side.item !== 'ふうせん'; }
@@ -366,9 +389,10 @@ function onChange(e) {
 function onInput(e) {
   const el = e.target;
   if (el.dataset.act === 'ptr') {
+    pickCard(el);
     const side = sideOf(el.dataset.role), s = el.dataset.s;
     side.pt[s] = +el.value;
-    $(`v-${el.dataset.role}-${s}`).textContent = `${C.stat(SP[side.key], side, s)} (${side.pt[s]})`;
+    el.closest('.stat').querySelector('.lbl span').textContent = `${C.stat(SP[side.key], side, s)} (${side.pt[s]})`;
     renderResult(); save();
   }
 }
@@ -388,6 +412,7 @@ document.addEventListener('keydown', e => {
 });
 $('result').addEventListener('click', openDetail);
 $('swap').addEventListener('click', () => {
+  state.cur = 0;
   const a = atk(), d = state.def;
   const na = newSide(d.key, 'att'), nd = newSide(a.side.key, 'def');
   a.side = na; a.move = defaultMove(na.key); a.power = null; a.hits = null; state.def = nd;

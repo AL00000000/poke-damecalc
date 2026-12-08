@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ダメージ計算</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -13,14 +13,6 @@
 </header>
 
 <main>
-  <div class="tabs" id="tabs"></div>
-
-  <div class="cards">
-    <section class="card att" id="attCard"></section>
-    <button class="swap" id="swap" title="攻撃側と防御側を入れ替え">⇆</button>
-    <section class="card def" id="defCard"></section>
-  </div>
-
   <div class="env">
     <select id="weather">
       <option value="">天候なし</option><option value="sun">はれ</option><option value="rain">あめ</option>
@@ -32,6 +24,12 @@
       <option value="misty">ミストフィールド</option>
     </select>
     <button class="ghost" id="reset">全部リセット</button>
+  </div>
+
+  <div class="cards">
+    <div class="atts" id="atts"></div>
+    <button class="swap" id="swap" title="攻撃側と防御側を入れ替え">⇆</button>
+    <section class="card def" id="defCard"></section>
   </div>
   <div class="spacer"></div>
 </main>
@@ -49,8 +47,8 @@
   </div>
 </div>
 
-<script src="data.js?v=4"></script>
-<script src="calc.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="data.js?v=5"></script>
+<script src="calc.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
