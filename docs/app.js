@@ -277,6 +277,8 @@ function koTextRes(hits) {
   if (ps[n - 1] >= 1 - 1e-12) return { text: `確定 ${n} 発`, sure: true, n };
   return { text: `乱数 ${n} 発 (${pctTxt(ps[n - 1])})`, sure: false, n };
 }
+// 「2.34%」→ 耐える確率「97.66%」（「0.01%未満」なら「99.99%超」）
+const survTxt = t => /未満/.test(t) ? '99.99%超' : (100 - parseFloat(t)).toFixed(2) + '%';
 const pctTxt = p => p < 0.0001 ? '0.01%未満' : (p * 100).toFixed(2) + '%';
 function resSummary() {
   const st = resSteps(1);
@@ -744,9 +746,15 @@ function memoLine(role) {
   const pc = x => (x / max * 100).toFixed(1);
   renderResult();  // 結果欄の数字（定数・複数攻撃込み）をそろえてから使う
   const L = lastKo || { lo: sumMin(res.hits), hi: sumMax(res.hits), text: koText(C.dist(res.hits, hp), hp).text };
-  const ko = L.text.replace(/ /g, '');
+  let ko = L.text.replace(/ /g, '');
+  // 防御側のメモは「耐え」で書く（本人の指示・2026-12-08）。確定n発→確定(n-1)耐え、乱数n発(p%)→乱数n耐え(耐える確率)
+  if (role === 'def') {
+    const m = ko.match(/^(確定|乱数)(\d+)発(?:\((.*)\))?$/);
+    if (m && m[1] === '確定') ko = +m[2] === 1 ? '確定1発（耐えない）' : `確定${+m[2] - 1}耐え`;
+    else if (m) ko = `乱数${m[2]}耐え(${survTxt(m[3])})`;
+  }
   // 定数込みなら何込みかを添える（オボンのみ・すなあらし など）
-  const resTags = L.res ? [...new Set(resSteps(1).map(x => x.name.replace(/\(.*\)$/, '')))].concat(resSitrus() ? ['オボンのみ'] : []) : [];
+  const resTags = L.res ? [...new Set(resSteps(1).map(x => x.name.replace(/\(.*\)$/, '')))].concat(resSitrus() ? ['オボン'] : []) : [];
   const nat = side => { const n = natName(side.nat); return n === '補正なし' ? '' : n; };
   const rk = (side, ks) => ks.filter(k => side.rank[k]).map(k => k + (side.rank[k] > 0 ? '+' : '') + side.rank[k]).join(' ');
   const phys = mv.cat !== 'S';
