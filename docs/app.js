@@ -736,7 +736,7 @@ async function tbPut(slot) {
 // 攻撃側のボタン＝攻撃側の型に「かみなりパンチでアシレーヌ（ずぶといH32 B20）に 45.2〜53.6% 確定3発」
 function memoItem(side, role, cat) {
   const it = side.item;
-  if (role === 'att') return { choice: cat === 'S' ? 'メガネ' : '鉢巻', x13: '珠', x11: cat === 'S' ? '眼鏡' : '鉢巻(1.1)', でんきだま: 'でんきだま' }[it] || '';
+  if (role === 'att') return { choice: cat === 'S' ? 'メガネ' : '鉢巻', x13: '玉', x11: cat === 'S' ? '眼鏡' : '鉢巻(1.1)', でんきだま: 'でんきだま' }[it] || '';
   return { とつげきチョッキ: 'チョッキ', ふうせん: '風船' }[it] || '';
 }
 function memoLine(role) {
