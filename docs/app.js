@@ -171,6 +171,7 @@ function refreshLive(active) {
   });
   document.querySelectorAll('[data-ptlbl]').forEach(el => { const [sk, k] = el.dataset.ptlbl.split('-'); const side = sideBy(sk); if (side) el.textContent = side.pt[k]; });
   document.querySelectorAll('[data-sync]').forEach(el => { if (el === active) return; const [sk, k] = el.dataset.sync.split('-'); const side = sideBy(sk); if (side) el.value = side.pt[k]; });
+  document.querySelectorAll('[data-hbd]').forEach(el => { const side = sideBy(el.dataset.hbd); if (side) el.innerHTML = hbdHtml(side); });
   document.querySelectorAll('[data-total]').forEach(el => {
     const side = sideBy(el.dataset.total); if (!side) return;
     const t = Object.values(side.pt).reduce((a, b) => a + b, 0);
@@ -200,7 +201,7 @@ function koText(one, hp) {
   const r = C.nko(one, hp);
   if (!r.n) return { text: '10発でも落ちない', sure: false };
   if (r.p >= 1 - 1e-12) return { text: `確定 ${r.n} 発`, sure: true, n: r.n };
-  return { text: `乱数 ${r.n} 発 (${(r.p * 100).toFixed(1)}%)`, sure: false, n: r.n };
+  return { text: `乱数 ${r.n} 発 (${(r.p * 100).toFixed(2)}%)`, sure: false, n: r.n };
 }
 const sumMin = hits => hits.reduce((s, h) => s + h[0], 0);
 const sumMax = hits => hits.reduce((s, h) => s + h[15], 0);
@@ -237,7 +238,7 @@ function monHtml(side, role) {
     <div>
       <button class="pickbtn" data-act="pickmon" data-role="${role}"><span>${esc(sp.name)}${sp.rank ? ` <small style="color:#9ca3af">${sp.rank}位</small>` : ''}</span></button>
       <div class="types">${sp.types.map(tchip).join('')}${restoredHtml(side, role)}</div>
-      <div class="bs">${sp.stats.join('-')}</div>
+      <div class="bs"><span>${sp.stats.join('-')}</span><button class="tobuild" data-act="tobuild" data-role="${role}" title="この配分・性格・特性・持ち物を構築ツールのパーティーに入れる">構築ツールに登録 ↗</button></div>
     </div>
   </div>`;
 }
@@ -280,7 +281,7 @@ function panelHtml(side, role, sk, title) {
   const total = ['H', 'A', 'B', 'C', 'D', 'S'].reduce((t, k) => t + side.pt[k], 0);
   const rows = ['H', 'A', 'B', 'C', 'D', 'S'].map(k => {
     const nat = k === 'H' ? '<span class="pn"></span>' : `<span class="pn">
-      <button class="nb ${side.nat[k] === 1.1 ? 'on up' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 1.1 ? 1 : 1.1}" title="性格で上げる">↑</button><button class="nb ${side.nat[k] === 0.9 ? 'on dn' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 0.9 ? 1 : 0.9}" title="性格で下げる">↓</button></span>`;
+      <button class="nb ${side.nat[k] === 0.9 ? 'on dn' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 0.9 ? 1 : 0.9}" title="性格で下げる">↓</button><button class="nb ${side.nat[k] === 1.1 ? 'on up' : ''}" data-act="nat" data-role="${role}" data-s="${k}" data-m="${side.nat[k] === 1.1 ? 1 : 1.1}" title="性格で上げる">↑</button></span>`;
     return `<div class="prow"><span class="pk">${k}</span><b class="pv" data-lbl="${sk}-${k}" data-plain="1">${C.stat(sp, side, k)}</b>
       <span class="ppt" data-ptlbl="${sk}-${k}">${side.pt[k]}</span>
       <input type="range" min="0" max="32" value="${side.pt[k]}" data-act="ptr" data-role="${role}" data-s="${k}" data-sync="${sk}-${k}">
@@ -288,7 +289,32 @@ function panelHtml(side, role, sk, title) {
   }).join('');
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
-    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>${phHtml(side, role)}`;
+    <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>
+    <div class="hbd" data-hbd="${sk}">${hbdHtml(side)}</div>${phHtml(side, role)}`;
+}
+// H=B+D の警告（本人の指示・2026-12-08）：H・B・Dに振ったポイントの合計を変えずに振り直せば、
+// 今よりはっきり H=B+D（耐久が最大になる形）に近づけられるときだけ出す。耐久に振っていない配分や、直しようがない配分では出さない
+function hbdCheck(side) {
+  const sp = SP[side.key];
+  const st = pt => { const x = { ...side, pt: { ...side.pt, ...pt } }; return [C.stat(sp, x, 'H'), C.stat(sp, x, 'B'), C.stat(sp, x, 'D')]; };
+  const [h, b, d] = st({});
+  const T = side.pt.H + side.pt.B + side.pt.D;
+  const diff = h - (b + d);
+  if (!T) return { h, bd: b + d, diff, warn: false };
+  let best = null;
+  for (let H = Math.max(0, T - 64); H <= Math.min(32, T); H++)
+    for (let B = Math.max(0, T - H - 32); B <= Math.min(32, T - H); B++) {
+      const D2 = T - H - B, [hh, bb, dd] = st({ H, B, D: D2 });
+      const e = Math.abs(hh - (bb + dd)), move = Math.abs(H - side.pt.H) + Math.abs(B - side.pt.B) + Math.abs(D2 - side.pt.D);
+      if (!best || e < best.e || (e === best.e && move < best.move)) best = { e, move, H, B, D: D2 };
+    }
+  return { h, bd: b + d, diff, best, warn: Math.abs(diff) - best.e > 2 };
+}
+function hbdHtml(side) {
+  const r = hbdCheck(side);
+  if (!r.warn) return '';
+  return `<div class="hbdwarn">⚠ H=B+D から離れています（H ${r.h} ／ B+D ${r.bd}・差 ${r.diff > 0 ? '+' : ''}${r.diff}）<br>
+    <span>同じポイント数なら H${r.best.H} B${r.best.B} D${r.best.D} で差 ${r.best.e} まで近づく</span></div>`;
 }
 function abilityHtml(side, role) {
   const sp = SP[side.key];
@@ -348,7 +374,7 @@ function renderResultInner() {
   if (state.attacks.length > 1) return renderResultMulti(max, hp);
   const res = runOne(state.attacks[0]);
   const lo = sumMin(res.hits), hi = sumMax(res.hits);
-  const pct = x => (x / max * 100).toFixed(1);
+  const pct = x => (x / max * 100).toFixed(2);
   let ko = { text: '' };
   if (res.needPower) ko = { text: '威力を入れてください' };
   else if (res.eff === 0) ko = { text: res.notes[0] || '効果なし' };
@@ -362,7 +388,7 @@ function renderResultInner() {
       tlo += sumMin(r.hits); thi += sumMax(r.hits);
     }
     const p = all.get(hp) || 0;
-    const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `${(p * 100).toFixed(1)}%で落ちる` : '落ちない';
+    const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `${(p * 100).toFixed(2)}%で落ちる` : '落ちない';
     total = `<div class="total">${state.attacks.length}つを1回ずつ当てた合計：<b>${tlo}〜${thi}</b> (${pct(tlo)}〜${pct(thi)}%) → <b>${kt}</b></div>`;
   }
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
@@ -371,7 +397,7 @@ function renderResultInner() {
 }
 
 function renderResultMulti(max, hp) {
-  const pct = x => (x / max * 100).toFixed(1);
+  const pct = x => (x / max * 100).toFixed(2);
   let all = new Map([[0, 1]]), tlo = 0, thi = 0;
   const lines = state.attacks.map((a, i) => {
     const r = runOne(a);
@@ -382,7 +408,7 @@ function renderResultMulti(max, hp) {
     return `<div class="mline"><span>攻撃${i + 1} ${esc(a.move)}</span><span>${lo}〜${hi} (${pct(lo)}〜${pct(hi)}%)</span><span>${ko}</span></div>`;
   }).join('');
   const p = all.get(hp) || 0;
-  const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `乱数で落ちる (${(p * 100).toFixed(1)}%)` : '落ちない';
+  const kt = p >= 1 - 1e-12 ? '確定で落ちる' : p > 0 ? `乱数で落ちる (${(p * 100).toFixed(2)}%)` : '落ちない';
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
     <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>
@@ -405,7 +431,7 @@ function openDetail() {
       <div class="vs"><span>${esc(asp.name)}　${STAT_JA[key]} ${C.stat(asp, a.side, key)} (${a.side.pt[key]})${r.atk ? ` → 補正後 ${r.atk}` : ''}　威力 ${r.power || '-'}</span>
       <span>${esc(dsp.name)}　HP ${max} (${state.def.pt.H})　${STAT_JA[dkey]} ${C.stat(dsp, state.def, dkey)} (${state.def.pt[dkey]})${r.def ? ` → 補正後 ${r.def}` : ''}</span></div>
       <div style="margin-top:8px">${barHtml(lo, hi, hp, false)}</div>
-      <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${(lo / max * 100).toFixed(1)}〜${(hi / max * 100).toFixed(1)}%)</span><span class="ko">${ko}</span></div>
+      <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${(lo / max * 100).toFixed(2)}〜${(hi / max * 100).toFixed(2)}%)</span><span class="ko">${ko}</span></div>
       <div class="chips">${chips}</div>${rolls}</div>`;
   }).join('');
   openModal('詳細', () => body, false);
@@ -442,6 +468,65 @@ function openModal(title, fn, searchable = true, anchor = null) {
     sheet.style.left = left + 'px'; sheet.style.top = top + 'px';
   }
   if (searchable) setTimeout(() => $('modalSearch').focus({ preventScroll: true }), 0);
+}
+// ---- 構築ツールに登録（本人の依頼・2026-12-08）：今のポケモンの配分・性格・特性・持ち物を構築ツール（127.0.0.1:8841）の枠に入れる
+const BUILDER = 'http://127.0.0.1:8841';
+const TB = { role: 'att', card: 0, data: null, error: '', file: null, withMove: false, done: '' };
+const tbSide = () => (TB.role === 'att' ? (state.attacks[TB.card] || atk()).side : state.def);
+// ダメ計の持ち物は倍率でまとめてあるので、1つに決まるものだけ渡す（決まらないものは構築ツールの今の持ち物を残す）
+function builderItem() {
+  const side = tbSide(), it = side.item;
+  if (TB.role === 'att') {
+    const cat = D.moves[(state.attacks[TB.card] || atk()).move]?.category;
+    if (it === 'でんきだま') return 'でんきだま';
+    if (it === 'choice') return cat === 'Special' ? 'こだわりメガネ' : 'こだわりハチマキ';
+    if (it === 'x13') return 'いのちのたま';
+    if (it === 'x11') return cat === 'Special' ? 'ものしりメガネ' : 'ちからのハチマキ';
+    return '';
+  }
+  return ['とつげきチョッキ', 'しんかのきせき', 'ふうせん'].includes(it) ? it : '';
+}
+function tbPayload() {
+  const side = tbSide(), nn = natName(side.nat);
+  const mon = { species: SP[side.key].name, points: { ...side.pt }, nature: nn === '補正なし' ? '' : nn, ability: side.ability, item: builderItem() };
+  if (TB.role === 'att' && TB.withMove) mon.move = (state.attacks[TB.card] || atk()).move;
+  return mon;
+}
+async function tbLoad() {
+  TB.error = ''; TB.data = null;
+  if (modalRender === tbRender) $('modalBody').innerHTML = tbRender();
+  try {
+    const r = await fetch(BUILDER + '/api/parties', { cache: 'no-store' });
+    TB.data = await r.json();
+    if (TB.file === null || !TB.data.parties.some(p => p.file === TB.file)) TB.file = TB.data.parties[0].file;
+  } catch (e) { TB.error = 'down'; }
+  if (modalRender === tbRender) $('modalBody').innerHTML = tbRender();
+}
+function tbRender() {
+  const side = tbSide(), sp = SP[side.key], mon = tbPayload();
+  const what = `<div class="tbwhat"><b>${esc(sp.name)}</b>　${esc(ptText(side.pt))}（計${Object.values(side.pt).reduce((a, b) => a + b, 0)}）・${esc(mon.nature || '補正なし')}・${esc(side.ability || '特性なし')}・持ち物 ${mon.item ? esc(mon.item) : '<span class="tbkeep">構築ツールの今のまま</span>'}
+    ${TB.role === 'att' ? `<label class="ck"><input type="checkbox" data-act="tbmove" ${TB.withMove ? 'checked' : ''}>技（${esc((state.attacks[TB.card] || atk()).move)}）も入れる</label>` : ''}</div>`;
+  if (TB.error) return `${what}<div class="tberr">構築ツールが起動していません。<a class="tbopen" href="pokelog://open/builder">構築ツールを開く</a><button data-act="tbretry">もう一度読む</button></div>`;
+  if (!TB.data) return `${what}<div class="tbnote">構築ツールを読んでいます…</div>`;
+  const ps = TB.data.parties;
+  const tabs = ps.map(p => `<button class="tbtab ${p.file === TB.file ? 'on' : ''}" data-act="tbparty" data-file="${esc(p.file)}">${esc(p.name)}${p.current ? ' <small>（表示中）</small>' : ''}${!p.file ? ' <small class="tbkeep">未登録</small>' : ''}</button>`).join('');
+  const party = ps.find(p => p.file === TB.file) || ps[0];
+  const same = party.slots.findIndex(x => x && x.name === sp.name);
+  const slots = party.slots.map((x, i) => {
+    const tag = i === same ? '<span class="tbtag same">同じポケモン・上書き</span>' : x ? '<span class="tbtag repl">置き換え</span>' : '<span class="tbtag">空き</span>';
+    const img = x && x.icon ? `<img src="${BUILDER}${x.icon}" alt="">` : '<div class="tbempty">＋</div>';
+    return `<button class="tbslot ${i === same ? 'same' : ''} ${x ? '' : 'empty'}" data-act="tbput" data-i="${i + 1}"><span class="tbno">${i + 1}</span>${img}<span class="tbname">${x ? esc(x.name) : '（空き）'}</span>${tag}</button>`;
+  }).join('');
+  return `${what}<div class="tbtabs">${tabs}</div><div class="tbslots">${slots}</div>
+    ${TB.done ? `<div class="tbdone">✓ ${esc(TB.done)}</div>` : `<div class="tbnote">入れる枠を押してください${same >= 0 ? `（同じポケモンは${same + 1}枠目）` : ''}</div>`}`;
+}
+async function tbPut(slot) {
+  try {
+    const r = await fetch(BUILDER + '/api/put', { method: 'POST', body: JSON.stringify({ file: TB.file || '', slot, mon: tbPayload() }) });
+    const j = await r.json();
+    TB.done = j.ok ? `「${j.party}」の${j.slot}枠目に${j.species}を入れました` : `入れられませんでした: ${j.error}`;
+  } catch (e) { TB.error = 'down'; }
+  await tbLoad();
 }
 function closeModal() { $('modal').hidden = true; modalRender = null; }
 let pickRole = 'att';
@@ -535,6 +620,13 @@ function onClick(e) {
       if (state.attacks.length > 1) { state.attacks.splice(state.cur, 1); state.cur = 0; }
       break;
     case 'pickmon': pickRole = role; openModal(role === 'att' ? '攻撃側のポケモン' : '防御側のポケモン', monPicker); return;
+    case 'tobuild':
+      Object.assign(TB, { role, card: state.cur, done: '', withMove: false });
+      openModal('構築ツールに登録', tbRender, false); tbLoad(); return;
+    case 'tbparty': TB.file = el.dataset.file; TB.done = ''; $('modalBody').innerHTML = tbRender(); return;
+    case 'tbmove': TB.withMove = el.checked; $('modalBody').innerHTML = tbRender(); return;
+    case 'tbretry': tbLoad(); return;
+    case 'tbput': tbPut(+el.dataset.i); return;
     case 'pickmove': openModal(`${SP[atk().side.key].name} の技`, movePicker, true, { x: e.clientX, y: e.clientY }); return;
     case 'setmon': {
       const key = el.dataset.key;
