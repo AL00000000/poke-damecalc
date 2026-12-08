@@ -463,7 +463,7 @@ function panelHtml(side, role, sk, title) {
   // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
   const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>
-    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="toset" data-role="${role}" title="この配分・性格・特性・持ち物を型管理ツールの型にする。仮メモ（型(仮)1）もここで一緒に入る">型管理ツールに登録 ↗</button><button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、型(仮)1 に仮にメモする（型管理ツールに登録で入る）">調整意図としてメモ ✎</button></div>${pendHtml(side, role)}</div>${rows}
+    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="toset" data-role="${role}" title="この配分・性格・特性・持ち物を型管理ツールの型にする。仮メモ（型(仮)1）もここで一緒に入る">型管理ツールに登録 ↗</button><button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、型(仮)1 に仮にメモする（型管理ツールに登録で入る）">調整意図としてメモ ✎</button></div><button class="fromreg" data-act="fromreg" data-role="${role}" title="構築ツールに登録済みのパーティー・型管理の型から、ポケモンを配分・性格・特性・持ち物・技ごと呼び出す">登録済みから呼び出す ↙</button>${pendHtml(side, role)}</div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
     <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>
     <div class="hbd" data-hbd="${sk}">${hbdHtml(side)}</div>${phHtml(side, role)}`;
@@ -813,6 +813,83 @@ async function registerSet(role, el) {
     flashEnv([{ text: e.message && !/fetch/i.test(e.message) ? `登録できませんでした: ${e.message}` : '構築ツールのサーバーが起動していないので登録できませんでした（仮メモは残しています）' }]);
   }
 }
+// ---- 登録済みから呼び出す（本人の依頼・2026-12-08「登録済みの方を呼び出すっていうボタンも追加して」）
+// 構築ツール（127.0.0.1:8841）の登録済みパーティーと型管理の型から、配分・性格・特性・持ち物・技ごと攻撃側／防御側に出す
+const FR = { role: 'att', tab: null, data: null, sets: null, error: '', list: [] };
+async function frLoad() {
+  FR.error = ''; FR.data = null;
+  if (modalRender === frRender) $('modalBody').innerHTML = frRender();
+  try {
+    const [p, s] = await Promise.all([fetch(BUILDER + '/api/parties', { cache: 'no-store' }).then(r => r.json()),
+      fetch(BUILDER + '/api/sets', { cache: 'no-store' }).then(r => r.json())]);
+    FR.data = p; FR.sets = (s.groups || []).flatMap(g => g.sets.filter(x => !x.empty).map(x => ({ ...x, moves: (x.moves || []).map(m => m.name || m).filter(Boolean) })));
+    if (FR.tab === null || (FR.tab !== 'sets' && !p.parties.some(x => x.file === FR.tab))) FR.tab = p.parties[0].file;
+  } catch (e) { FR.error = 'down'; }
+  if (modalRender === frRender) $('modalBody').innerHTML = frRender();
+}
+function frRender() {
+  if (FR.error) return `<div class="tberr">構築ツールが起動していません。<button data-act="frretry">もう一度読む</button></div>`;
+  if (!FR.data) return '<div class="tbnote">構築ツールを読んでいます…</div>';
+  const ps = FR.data.parties;
+  const tabs = ps.map(p => `<button class="tbtab ${p.file === FR.tab ? 'on' : ''}" data-act="frtab" data-tab="${esc(p.file)}">${esc(p.name)}${p.current ? ' <small>（表示中）</small>' : ''}</button>`).join('')
+    + `<button class="tbtab ${FR.tab === 'sets' ? 'on' : ''}" data-act="frtab" data-tab="sets">型管理の型（${FR.sets.length}）</button>`;
+  FR.list = FR.tab === 'sets' ? FR.sets : ((ps.find(p => p.file === FR.tab) || ps[0]).slots.filter(Boolean));
+  const tiles = FR.list.map((x, i) => {
+    const sub = [ptText(x.points || {}), x.nature, x.item].filter(Boolean).join('・');
+    return `<button class="tbslot frslot" data-act="frpick" data-i="${i}" title="${esc(sub)}${x.moves && x.moves.length ? '\n' + esc(x.moves.join('・')) : ''}${x.intent ? '\n' + esc(x.intent) : ''}">
+      ${x.icon ? `<img src="${BUILDER}${x.icon}" alt="">` : '<div class="tbempty">？</div>'}<span class="tbname">${esc(x.name)}</span><span class="frsub">${esc(sub)}</span></button>`;
+  }).join('');
+  return `<div class="tbtabs">${tabs}</div>${FR.list.length ? `<div class="tbslots">${tiles}</div>` : '<div class="tbnote">ポケモンがいません</div>'}
+    <div class="tbnote">押すと${FR.role === 'att' ? '攻撃側' : '防御側'}に、配分・性格・特性・持ち物${FR.role === 'att' ? '・技（いちばん上の攻撃技）' : ''}ごと出します</div>`;
+}
+// 構築ツールの持ち物名 → ダメ計の持ち物（倍率でまとめてある）。当てはまらないものは「なし」（防御側は「その他の持ち物」）
+function frItem(name, role) {
+  if (!name) return 'なし';
+  if (role === 'att') {
+    if (/^こだわり(ハチマキ|メガネ)$/.test(name)) return 'choice';
+    if (name === 'いのちのたま' || /ジュエル$/.test(name)) return 'x13';
+    if (name === 'たつじんのおび' || C.TYPE_ITEMS[name] || /プレート$/.test(name)) return 'x12';
+    if (name === 'ちからのハチマキ' || name === 'ものしりメガネ') return 'x11';
+    if (name === 'でんきだま') return 'でんきだま';
+    return 'なし';
+  }
+  if (name === 'とつげきチョッキ' || name === 'ふうせん') return name;
+  if (C.BERRIES[name]) return 'berry';
+  return 'other';
+}
+function frKey(x) {
+  if (x.key && SP[x.key]) return x.key;
+  const nm = String(x.name || '').replace(/（.*）/, '');
+  return Object.keys(SP).find(k => SP[k].name === x.name) || Object.keys(SP).find(k => SP[k].name === nm) || null;
+}
+function frApply(x) {
+  const key = x && frKey(x);
+  if (!key) { flashEnv([{ text: `${x ? x.name : ''}はダメ計の図鑑に無いので呼び出せませんでした` }]); return; }
+  const role = FR.role, sp = SP[key];
+  const side = newSide(key, role);
+  side.pt = { H: 0, A: 0, B: 0, C: 0, D: 0, S: 0, ...(x.points || {}) };
+  side.nat = { A: 1, B: 1, C: 1, D: 1, S: 1 };
+  const nt = C.NATURES[x.nature];
+  if (nt) { side.nat[nt[0]] = 1.1; side.nat[nt[1]] = 0.9; }
+  if (x.ability && sp.abilities.includes(x.ability)) side.ability = x.ability;   // メガは構築ツールがメガ前の特性を持つので、合わなければダメ計の初期値のまま
+  side.item = frItem(x.item, role);
+  if (side.item === 'でんきだま' && sp.base !== 'ピカチュウ') side.item = 'なし';
+  side.grounded = grounded(sp, side.ability) && side.item !== 'ふうせん';
+  pushHist(key);
+  if (role === 'att') {
+    const a = atk();
+    snapshot(a.side, 'att');
+    const mv = (x.moves || []).find(m => D.moves[m] && D.moves[m].cat !== 'X' && (D.moves[m].power || D.moves[m].var));
+    a.side = side; a.move = mv || defaultMove(key); a.power = null; a.hits = null;
+    syncSame();
+  } else {
+    snapshot(state.def, 'def');
+    state.def = side;
+  }
+  closeModal(); render();
+  const keep = x.item && side.item === (role === 'att' ? 'なし' : 'other') ? `（持ち物 ${x.item} は計算に効かないので外しました）` : '';
+  flashEnv([{ text: `${sp.name}を${role === 'att' ? '攻撃側' : '防御側'}に呼び出しました：${ptText(side.pt)}・${natName(side.nat)}・${side.ability}${keep}` }]);
+}
 function closeModal() { $('modal').hidden = true; modalRender = null; }
 let pickRole = 'att';
 
@@ -1042,6 +1119,10 @@ function onClick(e) {
     case 'tbparty': TB.file = el.dataset.file; TB.done = ''; $('modalBody').innerHTML = tbRender(); return;
     case 'tbmove': TB.withMove = el.checked; $('modalBody').innerHTML = tbRender(); return;
     case 'tbretry': tbLoad(); return;
+    case 'fromreg': FR.role = role; openModal(role === 'att' ? '攻撃側に登録済みから呼び出す' : '防御側に登録済みから呼び出す', frRender, false); frLoad(); return;
+    case 'frtab': FR.tab = el.dataset.tab; $('modalBody').innerHTML = frRender(); return;
+    case 'frretry': frLoad(); return;
+    case 'frpick': frApply(FR.list[+el.dataset.i]); return;
     case 'tomemo': toMemo(role, el); return;
     case 'toset': registerSet(role, el); return;
     case 'penddel': { const sd = sideOf(role), l = MEM.pend[sd.key] || []; l.splice(+el.dataset.i, 1); if (!l.length) delete MEM.pend[sd.key]; localStorage.setItem(MEM_STORE, JSON.stringify(MEM)); renderPanels(); return; }
