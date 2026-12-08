@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ダメージ計算</title>
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 <header class="top">
@@ -14,6 +14,7 @@
 
 <main>
   <div class="env">
+    <div class="envsel"><div class="envrow">
     <select id="weather">
       <option value="">天候なし</option><option value="sun">はれ</option><option value="rain">あめ</option>
       <option value="sand">すなあらし</option><option value="snow">ゆき</option>
@@ -22,7 +23,8 @@
       <option value="">フィールドなし</option><option value="electric">エレキフィールド</option>
       <option value="grassy">グラスフィールド</option><option value="psychic">サイコフィールド</option>
       <option value="misty">ミストフィールド</option>
-    </select>
+    </select></div>
+    <div class="envnote" id="envnote"></div></div>
     <div class="result" id="result"></div>
     <button class="ghost" id="reset">全部リセット</button>
   </div>
@@ -51,9 +53,9 @@
   </div>
 </div>
 
-<script src="data.js?v=31"></script>
-<script src="calc.js?v=31"></script>
-<script src="yakkun.js?v=31"></script>
-<script src="app.js?v=31"></script>
+<script src="data.js?v=32"></script>
+<script src="calc.js?v=32"></script>
+<script src="yakkun.js?v=32"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>

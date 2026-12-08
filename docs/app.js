@@ -207,7 +207,44 @@ const sumMin = hits => hits.reduce((s, h) => s + h[0], 0);
 const sumMax = hits => hits.reduce((s, h) => s + h[15], 0);
 
 // ------------------------------------------------------------ 描画
+// 特性で天候・フィールドを自動で切り替える（本人の指示・2026-12-08）。ひでり→はれ、グラスメイカー→グラスフィールド など。
+// 出ているポケモンの特性が変わったときだけ合わせ直す（特性が同じあいだは手で選んだ天候・フィールドを残す）。
+// その特性がいなくなったら、自動で入れた天候・フィールドは消す。切り替えたら選択欄を光らせて知らせる（音はなし）
+const ENV_AB = {
+  weather: { ひでり: 'sun', あめふらし: 'rain', すなおこし: 'sand', ゆきふらし: 'snow' },
+  field: { グラスメイカー: 'grassy', エレキメイカー: 'electric', サイコメイカー: 'psychic', ミストメイカー: 'misty' },
+};
+const ENV_JA = { sun: 'はれ', rain: 'あめ', sand: 'すなあらし', snow: 'ゆき', grassy: 'グラスフィールド', electric: 'エレキフィールド', psychic: 'サイコフィールド', misty: 'ミストフィールド' };
+function syncEnv() {
+  state.envSig = state.envSig || {}; state.envAuto = state.envAuto || {};
+  const sides = [...state.attacks.map(a => ['攻撃側', a.side]), ['防御側', state.def]];
+  const msgs = [];
+  for (const kind of ['weather', 'field']) {
+    const want = sides.filter(([, sd]) => ENV_AB[kind][sd.ability]).map(([who, sd]) => ({ who, ab: sd.ability, val: ENV_AB[kind][sd.ability], name: SP[sd.key].name }));
+    const sig = JSON.stringify(want.map(w => w.who + w.name + w.ab));
+    if (sig === state.envSig[kind]) continue;
+    state.envSig[kind] = sig;
+    if (want.length) {
+      const pick = want.find(w => w.val === state[kind]) || want[0];
+      if (state[kind] !== pick.val) { state[kind] = pick.val; msgs.push({ kind, text: `${pick.name}の${pick.ab}で${ENV_JA[pick.val]}にしました` }); }
+      state.envAuto[kind] = pick.val;
+    } else if (state.envAuto[kind]) {
+      if (state[kind] === state.envAuto[kind]) { msgs.push({ kind, text: `${ENV_JA[state[kind]]}を出す特性がいなくなったので消しました` }); state[kind] = ''; }
+      state.envAuto[kind] = null;
+    }
+  }
+  return msgs;
+}
+function flashEnv(msgs) {
+  if (!msgs.length) return;
+  const note = $('envnote');
+  note.textContent = msgs.map(m => m.text).join('／');
+  note.classList.remove('show'); void note.offsetWidth; note.classList.add('show');
+  for (const m of msgs) { const el = $(m.kind); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+}
+['weather', 'field'].forEach(k => $(k).addEventListener('animationend', e => e.target.classList.remove('flash')));
 function render() {
+  const envMsgs = syncEnv();
   // 攻撃はカードを縦に積む。一番下の＋で同じポケモンのカードをもう1枚足す（ムーンフォース＋アクアジェットのような合計を見る用。本人の指示・2026-12-08）
   const n = state.attacks.length;
   $('atts').innerHTML = state.attacks.map((a, i) => `<section class="card att" data-card="${i}">
@@ -218,6 +255,7 @@ function render() {
   renderPanels();
   $('weather').value = state.weather;
   $('field').value = state.field;
+  flashEnv(envMsgs);
   $('meta').textContent = `使用率: シーズン${D.season}・シングル（${D.dataDate || '-'}）`;
   renderResult();
   save();

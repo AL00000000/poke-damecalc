@@ -266,3 +266,16 @@ select.sel { width: 100%; border: 1px solid #d0d5dd; background: #fff; border-ra
 /* カードのスライダー横の 0/32（本人の指示・2026-12-08） */
 .slider button.pz { font-size: 12px; font-weight: 800; color: #1f4f9e; background: #eef4ff; border-color: #9db8f0; width: 30px; }
 .slider button.pz:hover { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+
+/* 特性で天候・フィールドを自動で切り替えたときの知らせ（光るだけ・音なし） */
+.envsel { display: flex; flex-direction: column; gap: 4px; }
+.envrow { display: flex; gap: 12px; }
+.envnote { min-height: 16px; font-size: 12px; font-weight: 700; color: #b54708; opacity: 0; max-width: 420px; }
+.envnote.show { animation: envnote 6s ease forwards; }
+@keyframes envnote { 0% { opacity: 0; transform: translateY(-3px); } 6% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+select.flash { animation: envflash 1.4s ease-out 2; }
+@keyframes envflash {
+  0% { box-shadow: 0 0 0 0 rgba(245, 165, 36, .9); background: #ffe8b0; border-color: #f5a524; }
+  70% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0); background: #fff4d6; border-color: #f5a524; }
+  100% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0); }
+}
