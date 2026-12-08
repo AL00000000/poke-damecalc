@@ -45,7 +45,7 @@ label.ck { display: inline-flex; align-items: center; gap: 4px; margin-right: 12
 .stat { margin-top: 12px; }
 .stat .lbl { font-weight: 700; }
 .stat .lbl span { font-weight: 400; color: #374151; }
-.slider { display: grid; grid-template-columns: 26px 1fr 26px; gap: 8px; align-items: center; margin-top: 6px; }
+.slider { display: grid; grid-template-columns: 30px 26px 1fr 26px 30px; gap: 8px; align-items: center; margin-top: 6px; }
 .slider button, .rank button { width: 26px; height: 24px; border: 1px solid #d0d5dd; background: #fff; border-radius: 5px; cursor: pointer; padding: 0; }
 input[type=range] { width: 100%; accent-color: #111; }
 .natrow { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
@@ -262,3 +262,7 @@ select.sel { width: 100%; border: 1px solid #d0d5dd; background: #fff; border-ra
 /* 0/32 は数字の表示と見分けがつかなかったので、青いボタンにする（本人の指摘・2026-12-08） */
 .ppm button.pz { width: 26px; font-size: 12px; font-weight: 800; color: #1f4f9e; background: #eef4ff; border-color: #9db8f0; }
 .ppm button.pz:hover { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+
+/* カードのスライダー横の 0/32（本人の指示・2026-12-08） */
+.slider button.pz { font-size: 12px; font-weight: 800; color: #1f4f9e; background: #eef4ff; border-color: #9db8f0; width: 30px; }
+.slider button.pz:hover { background: #1f6feb; color: #fff; border-color: #1f6feb; }

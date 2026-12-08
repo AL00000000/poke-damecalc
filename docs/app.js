@@ -253,9 +253,9 @@ function statHtml(side, s, role, sk) {
     <div class="rank">ランク <button data-act="rank" data-role="${role}" data-s="${s}" data-d="-1">−</button><b>${side.rank[s] > 0 ? '+' : ''}${side.rank[s]}</b><button data-act="rank" data-role="${role}" data-s="${s}" data-d="1">＋</button></div></div>`;
   return `<div class="stat">
     <div class="lbl">${STAT_JA[s]}　<span data-lbl="${sk}-${s}">${v} (${side.pt[s]})</span></div>
-    <div class="slider"><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
+    <div class="slider"><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="0" title="0にする">0</button><button data-act="pt" data-role="${role}" data-s="${s}" data-d="-1">−</button>
       <input type="range" min="0" max="32" value="${side.pt[s]}" data-act="ptr" data-role="${role}" data-s="${s}" data-sync="${sk}-${s}">
-      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button></div>${nat}</div>`;
+      <button data-act="pt" data-role="${role}" data-s="${s}" data-d="1">＋</button><button class="pz" data-act="ptset" data-role="${role}" data-s="${s}" data-v="32" title="32にする（合計66を超えるときは残りぶんまで）">32</button></div>${nat}</div>`;
 }
 // 能力ポイントは1つ32まで・合計66まで（本人の指示・2026-12-08）。state.noLimit なら合計の上限だけ外す
 function capPt(side, k, v) {
