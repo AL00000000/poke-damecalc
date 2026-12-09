@@ -201,7 +201,7 @@ function sideForCalc(side) {
 const isMimikyu = side => (SP[side.key].base || SP[side.key].name || '').includes('ミミッキュ') || SP[side.key].name.includes('ミミッキュ');
 
 // ------------------------------------------------------------ 定数ダメージ・回復（本人の指示・2026-12-08）
-// 毎ターン、攻撃のあとに上から順に処理する：すなあらし → グラスフィールド → 持ち物（たべのこし/くろいヘドロ） → やどりぎ → どく/もうどく/やけど → 自分で足したもの。
+// 毎ターン、攻撃のあとに上から順に処理する：すなあらし → グラスフィールド → 持ち物（たべのこし） → やどりぎ → どく/もうどく/やけど → 自分で足したもの。
 // 途中でHPが0になったら、その後の回復は入れない。オボンのみはHPが半分以下になった直後（多段技の途中でも）に1/4回復・1回だけ。
 // 攻撃が1つなら「同じ技を毎ターン使う」、2つ以上ならカードの順に1ターンずつ使うとして、落ちる確率を出す
 const SAND_IMMUNE_AB = ['すながくれ', 'すなかき', 'すなのちから', 'ぼうじん', 'マジックガード'];
@@ -230,7 +230,6 @@ function resSteps(turn) {
   if (R.sand !== false && resAuto('sand').ok) dmg('すなあらし', amt(1, 16));
   if (R.grassy !== false && resAuto('grassy').ok) out.push({ name: 'グラスフィールド', delta: amt(1, 16) });
   if (R.hold === 'leftovers') out.push({ name: 'たべのこし', delta: amt(1, 16) });
-  if (R.hold === 'sludge') { if (sp.types.includes('Poison')) out.push({ name: 'くろいヘドロ', delta: amt(1, 16) }); else dmg('くろいヘドロ', amt(1, 8)); }
   if (R.seed) dmg('やどりぎのタネ', amt(1, 8));
   if (R.status === 'psn' || R.status === 'tox') {
     if (d.ability === 'ポイズンヒール') out.push({ name: 'ポイズンヒール', delta: amt(1, 8) });
@@ -248,7 +247,7 @@ function resSteps(turn) {
 const resSitrus = () => state.def.item === 'オボンのみ' || (state.res || {}).hold === 'sitrus';
 const resActive = () => resSteps(1).length > 0 || resSitrus();
 // hitsOf(t) = t ターン目の攻撃の各発の16通り（効果なしなら []）。返り値＝各ターンの終わりまでに落ちている確率
-function resKo(hitsOf, turns) {
+function resKo(hitsOf, turns, noSteps) {
   const d = sideForCalc(state.def), max = C.stat(SP[d.key], d, 'H');
   const sit = resSitrus();
   const after = (h, b) => {
@@ -266,7 +265,7 @@ function resKo(hitsOf, turns) {
       for (const [k, p] of m) { if (k < 2) { add(n, 0, p); continue; } for (const r of rolls) add(n, after((k >> 1) - r, k & 1), p / 16); }
       m = n;
     }
-    for (const st of resSteps(t)) {
+    for (const st of noSteps ? [] : resSteps(t)) {
       const n = new Map();
       for (const [k, p] of m) add(n, k < 2 ? 0 : after((k >> 1) + st.delta, k & 1), p);
       m = n;
@@ -275,8 +274,8 @@ function resKo(hitsOf, turns) {
   }
   return out;
 }
-function koTextRes(hits) {
-  const ps = resKo(() => hits, 10);
+function koTextRes(hits, noSteps) {
+  const ps = resKo(() => hits, 10, noSteps);
   const n = ps.findIndex(p => p > 0) + 1;
   if (!n) return { text: '10発でも落ちない', sure: false };
   if (ps[n - 1] >= 1 - 1e-12) return { text: `確定 ${n} 発`, sure: true, n };
@@ -302,14 +301,15 @@ function resHtml() {
   };
   const opt = (v, l, cur) => `<option value="${v}" ${v === (cur || '') ? 'selected' : ''}>${l}</option>`;
   if (R.hold === 'sitrus') { R.hold = ''; d.item = 'オボンのみ'; }  // 古い保存の移しかえ
-  const holdV = R.hold === 'leftovers' ? `+${amt(1, 16)}` : R.hold === 'sludge' ? (sp.types.includes('Poison') ? `+${amt(1, 16)}` : `−${amt(1, 8)}`) : R.hold === 'sitrus' ? `+${amt(1, 4)}（半分以下で1回）` : '';
+  if (R.hold === 'sludge') R.hold = '';  // くろいヘドロは消した（本人の指示・2026-12-10）
+  const holdV = R.hold === 'leftovers' ? `+${amt(1, 16)}` : R.hold === 'sitrus' ? `+${amt(1, 4)}（半分以下で1回）` : '';
   const stV = R.status === 'psn' ? (d.ability === 'ポイズンヒール' ? `+${amt(1, 8)}` : `−${amt(1, 8)}`) : R.status === 'tox' ? (d.ability === 'ポイズンヒール' ? `+${amt(1, 8)}` : `−${amt(1, 16)}, −${amt(2, 16)}, …`) : R.status === 'brn' ? `−${d.ability === 'たいねつ' ? amt(1, 32) : amt(1, 16)}` : '';
   const custom = (R.custom || []).map((c, i) => `<div class="rescus"><select data-act="rescs" data-i="${i}">${opt('-1', 'ダメージ', String(c.sign))}${opt('1', '回復', String(c.sign))}</select>
       <select data-act="resm" data-i="${i}">${[16, 8, 6].map(m => opt(String(m), `1/${m}`, String(c.m))).join('')}</select> × <input type="number" min="1" data-act="resn" data-i="${i}" value="${c.n || ''}" title="何倍か（1/16×3＝3/16）">
       <span class="rv">${c.n > 0 && c.m > 0 ? (c.sign < 0 ? '−' : '+') + amt(c.n, c.m) : ''}</span><button class="resdel" data-act="resdel" data-i="${i}" title="消す">×</button></div>`).join('');
   return `<div class="res"><div class="restitle">定数ダメージ・回復 <small>毎ターン攻撃のあとに上から順に</small></div>
     <div class="resrow">${auto('sand', 'すなあらし', '−')}${auto('grassy', 'グラスフィールド', '+')}</div>
-    <div class="resrow"><select data-act="reshold">${opt('', '回復の持ち物：なし', R.hold)}${opt('leftovers', 'たべのこし（1/16回復）', R.hold)}${opt('sludge', 'くろいヘドロ（どく1/16回復・他1/8ダメ）', R.hold)}</select><span class="rv">${holdV}</span></div>
+    <div class="resrow"><select data-act="reshold">${opt('', '回復の持ち物：なし', R.hold)}${opt('leftovers', 'たべのこし（1/16回復）', R.hold)}</select><span class="rv">${holdV}</span></div>
     <div class="resrow"><label class="ck"><input type="checkbox" data-act="resck" data-k="seed" ${R.seed ? 'checked' : ''}>やどりぎのタネ <span class="rv">−${amt(1, 8)}</span></label>
       <select data-act="resst">${opt('', '状態異常：なし', R.status)}${opt('psn', 'どく（1/8）', R.status)}${opt('tox', 'もうどく（1/16ずつ増える）', R.status)}${opt('brn', 'やけど（1/16）', R.status)}</select><span class="rv">${stV}</span></div>
     ${custom}<button class="resadd" data-act="resadd">＋ 定数を足す（1/16・1/8・1/6 × n）</button></div>`;
@@ -563,6 +563,13 @@ function barHtml(lo, hi, hp, ko) {
   return `<div class="bar ${ko ? 'ko' : ''}"><div class="lo" style="width:${p(lo)}%"></div><div class="hi" style="left:${p(lo)}%;width:${Math.max(0, p(hi) - p(lo))}%"></div></div>`;
 }
 function setResultHeight() { document.documentElement.style.setProperty('--rh', $('result').closest('.env').offsetHeight + 'px'); }
+// 結果の横の「定数込み」の札に、何が入っているかを出す（本人の指摘・2026-12-10：オボンを入れても確定2発のままに見えたが、
+// 実際は自分で足した「ダメージ1/16×1」が2ターン目の終わりに残りHPを削り切っていた）。定数ダメージ・回復を抜くと結果が変わるときはそれも添える
+function resMark(withText, without) {
+  const names = [...new Set(resSteps(1).map(x => x.name.replace(/\(.*\)$/, '')))].concat(resSitrus() ? ['オボン'] : []);
+  const diff = without && without !== withText ? `｜${resSitrus() ? 'オボンだけ' : '定数なし'}なら ${without}` : '';
+  return `<span class="resmark">定数込み：${esc(names.join('・'))}${esc(diff)}</span>`;
+}
 function renderResult() {
   try { return renderResultInner(); } finally { setResultHeight(); }
 }
@@ -602,7 +609,7 @@ function renderResultInner() {
   detailExtra = resLine;
   lastKo = { lo, hi, text: ko.text, multi: false, res: resActive() };
   $('result').innerHTML = `${barHtml(lo, hi, hp, ko.n === 1)}
-    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}${resLine ? '<span class="resmark">定数込み</span>' : ''}<span class="more">詳細 ⌄</span>`;
+    <div class="rline"><span class="dmg">${lo}〜${hi}</span><span>(${pct(lo)}〜${pct(hi)}%)</span><span class="ko">${ko.text}</span>${hpNote}</div>${total}${resLine ? resMark(ko.text, res.eff === 0 || res.needPower ? '' : (resSitrus() ? koTextRes(res.hits, true) : koText(C.dist(res.hits, hp), hp)).text) : ''}<span class="more">詳細 ⌄</span>`;
 }
 
 function renderResultMulti(max, hp) {
@@ -629,11 +636,17 @@ function renderResultMulti(max, hp) {
   // 「確定○発／乱数○発 (○%)」で出す（本人の指示・2026-12-08）。確定なら確定になる最初の攻撃数、乱数なら全部当てたときの確率
   const sureAt = ps.findIndex(x => x >= 1 - 1e-12) + 1;
   const kt = sureAt ? `確定 ${sureAt} 発` : p > 0 ? `乱数 ${ps.length} 発 (${pctTxt(p)})` : '確定耐え';  // 全部当てても落ちない＝確定耐え（本人の指示・2026-12-08）
+  let ktNo = '';
+  if (resActive()) {  // 定数ダメージ・回復を抜いた（オボンは残す）ときの書き方
+    const hs = state.attacks.map(a => { const r = runOne(a); return r.eff === 0 || r.needPower ? [] : r.hits; });
+    const q = resKo(t => hs[t - 1], hs.length, true), s2 = q.findIndex(x => x >= 1 - 1e-12) + 1, p2 = q[q.length - 1];
+    ktNo = s2 ? `確定 ${s2} 発` : p2 > 0 ? `乱数 ${q.length} 発 (${pctTxt(p2)})` : '確定耐え';
+  }
   detailExtra = `${resLine}<div class="mlines">${lines}</div>`;
   lastKo = { lo: tlo, hi: thi, text: kt, multi: true, res: resActive() };
   const hpNote = hp < max ? `<span class="sub">残りHP ${hp}/${max}</span>` : '';
   $('result').innerHTML = `${barHtml(tlo, thi, hp, p >= 1 - 1e-12)}
-    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>${resLine ? '<span class="resmark">定数込み</span>' : ''}<span class="more">詳細 ⌄</span>`;
+    <div class="rline"><span class="sub">合計</span><span class="dmg">${tlo}〜${thi}</span><span>(${pct(tlo)}〜${pct(thi)}%)</span><span class="ko">${kt}</span>${hpNote}</div>${resLine ? resMark(kt, ktNo) : ''}<span class="more">詳細 ⌄</span>`;
 }
 
 // ------------------------------------------------------------ 詳細
