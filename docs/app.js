@@ -107,7 +107,7 @@ function load() {
 // hist = 最近選んだポケモン10体（新しい順）
 const MEM_STORE = 'poke-damecalc-mem';
 let MEM = (() => { try { return JSON.parse(localStorage.getItem(MEM_STORE)) || {}; } catch (e) { return {}; } })();
-MEM.mem = MEM.mem || {}; MEM.hist = MEM.hist || [];
+MEM.mem = MEM.mem || {}; MEM.hist = MEM.hist || []; MEM.pins = MEM.pins || [];
 // 配分の履歴（本人の指示・2026-12-08）：攻守交代・別のポケモンへの切り替えのたびに、その時の配分を1件として種ごとに残す
 MEM.ph = MEM.ph || {};
 MEM.pend = MEM.pend || {};  // 仮メモ（型(仮)1）：ポケモンごとに [{text, cat}]。「型管理ツールに登録」で型に入れて消す
@@ -925,7 +925,8 @@ function closeModal() { $('modal').hidden = true; modalRender = null; }
 let pickRole = 'att';
 
 function monTile(s, cur, out) {
-  return `<div class="tile ${s.key === cur ? 'cur' : ''} ${out ? 'out' : ''}" data-act="setmon" data-key="${s.key}" title="${esc(s.name)}">
+  const pin = MEM.pins.includes(s.key);
+  return `<div class="tile ${s.key === cur ? 'cur' : ''} ${out ? 'out' : ''} ${pin ? 'pinned' : ''}" data-act="setmon" data-key="${s.key}" title="${esc(s.name)}（右クリックでピン止め${pin ? 'を外す' : ''}）">${pin ? '<span class="pinmk">📌</span>' : ''}
     ${s.rank && !s.mega ? `<span class="rk">${s.rank}</span>` : ''}
     ${s.icon ? `<img src="icons/${s.icon}" loading="lazy" alt="">` : '<div style="height:52px"></div>'}<div class="nm">${esc(s.name)}</div></div>`;
 }
@@ -1090,7 +1091,10 @@ function monPicker(q) {
     return `<div class="sec">${tchip(t)} <span style="font-weight:400;color:#6b7280">${inR.length}匹${out.length ? `＋圏外${out.length}匹` : ''}</span></div>
       <div class="grid">${inR.map(s => monTile(s, cur)).join('')}${out.map(s => monTile(s, cur, true)).join('')}</div>`;
   }).join('');
-  return `<div class="sec">使用率 上位10位（シーズン${D.season}・シングル。メガは元の姿の隣）</div><div class="grid">${top.map(s => monTile(s, cur)).join('')}</div>
+  // ピン止め（右クリックで付け外し）は上位10位の右下に出す（本人の指示・2026-12-10）
+  const pins = MEM.pins.filter(k => SP[k]);
+  const pinHtml = pins.length ? `<div class="pinbox"><div class="pinlbl">📌 ピン止め（右クリックで外す）</div><div class="pingrid">${pins.map(k => monTile(SP[k], cur)).join('')}</div></div>` : '';
+  return `<div class="sec">使用率 上位10位（シーズン${D.season}・シングル。メガは元の姿の隣）<span class="pinhint">右クリックでピン止め</span></div><div class="grid">${top.map(s => monTile(s, cur)).join('')}</div>${pinHtml}
     <div class="tbtns">${btns}</div>${histHtml(cur)}${sections}`;
 }
 let monType = '';
@@ -1307,6 +1311,18 @@ function onInput(e) {
 }
 
 document.addEventListener('click', onClick);
+// ポケモン選びで右クリック＝ピン止めの付け外し（本人の指示・2026-12-10）
+$('modalBody').addEventListener('contextmenu', e => {
+  const el = e.target.closest('.tile[data-act=setmon]');
+  if (!el || modalRender !== monPicker) return;
+  e.preventDefault();
+  const k = el.dataset.key;
+  MEM.pins = MEM.pins.includes(k) ? MEM.pins.filter(x => x !== k) : [...MEM.pins, k];
+  localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
+  const top = $('modalBody').scrollTop;
+  $('modalBody').innerHTML = monPicker($('modalSearch').value);
+  $('modalBody').scrollTop = top;
+});
 document.addEventListener('change', onChange);
 document.addEventListener('input', onInput);
 $('modalSearch').addEventListener('input', () => { if (modalRender) $('modalBody').innerHTML = modalRender($('modalSearch').value); });
