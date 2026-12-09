@@ -240,11 +240,12 @@ function resSteps(turn) {
   if (R.status === 'brn') dmg('やけど', d.ability === 'たいねつ' ? amt(1, 32) : amt(1, 16));
   for (const c of R.custom || []) {
     if (!(c.n > 0 && c.m > 0)) continue;
-    if (c.sign < 0) dmg(`ダメージ${c.n}/${c.m}`, amt(c.n, c.m)); else out.push({ name: `回復${c.n}/${c.m}`, delta: amt(c.n, c.m) });
+    if (c.sign < 0) dmg(`ダメージ1/${c.m}×${c.n}`, amt(c.n, c.m)); else out.push({ name: `回復1/${c.m}×${c.n}`, delta: amt(c.n, c.m) });
   }
   return out;
 }
-const resSitrus = () => (state.res || {}).hold === 'sitrus';
+// オボンのみは防御側の持ち物の欄で選ぶ（本人の指示・2026-12-10。以前は定数の「回復の持ち物」に入れていた）
+const resSitrus = () => state.def.item === 'オボンのみ' || (state.res || {}).hold === 'sitrus';
 const resActive = () => resSteps(1).length > 0 || resSitrus();
 // hitsOf(t) = t ターン目の攻撃の各発の16通り（効果なしなら []）。返り値＝各ターンの終わりまでに落ちている確率
 function resKo(hitsOf, turns) {
@@ -300,17 +301,18 @@ function resHtml() {
     return `<label class="ck ${a.ok ? '' : 'dis'}" title="${a.ok ? '天候・フィールドから自動で入る。外すと入れない' : esc(a.why)}"><input type="checkbox" data-act="resck" data-k="${k}" ${a.ok && R[k] !== false ? 'checked' : ''} ${a.ok ? '' : 'disabled'}>${label} <span class="rv">${sign}${amt(1, 16)}</span></label>`;
   };
   const opt = (v, l, cur) => `<option value="${v}" ${v === (cur || '') ? 'selected' : ''}>${l}</option>`;
+  if (R.hold === 'sitrus') { R.hold = ''; d.item = 'オボンのみ'; }  // 古い保存の移しかえ
   const holdV = R.hold === 'leftovers' ? `+${amt(1, 16)}` : R.hold === 'sludge' ? (sp.types.includes('Poison') ? `+${amt(1, 16)}` : `−${amt(1, 8)}`) : R.hold === 'sitrus' ? `+${amt(1, 4)}（半分以下で1回）` : '';
   const stV = R.status === 'psn' ? (d.ability === 'ポイズンヒール' ? `+${amt(1, 8)}` : `−${amt(1, 8)}`) : R.status === 'tox' ? (d.ability === 'ポイズンヒール' ? `+${amt(1, 8)}` : `−${amt(1, 16)}, −${amt(2, 16)}, …`) : R.status === 'brn' ? `−${d.ability === 'たいねつ' ? amt(1, 32) : amt(1, 16)}` : '';
   const custom = (R.custom || []).map((c, i) => `<div class="rescus"><select data-act="rescs" data-i="${i}">${opt('-1', 'ダメージ', String(c.sign))}${opt('1', '回復', String(c.sign))}</select>
-      <input type="number" min="1" data-act="resn" data-i="${i}" value="${c.n || ''}"> / <input type="number" min="1" data-act="resm" data-i="${i}" value="${c.m || ''}">
+      <select data-act="resm" data-i="${i}">${[16, 8, 6].map(m => opt(String(m), `1/${m}`, String(c.m))).join('')}</select> × <input type="number" min="1" data-act="resn" data-i="${i}" value="${c.n || ''}" title="何倍か（1/16×3＝3/16）">
       <span class="rv">${c.n > 0 && c.m > 0 ? (c.sign < 0 ? '−' : '+') + amt(c.n, c.m) : ''}</span><button class="resdel" data-act="resdel" data-i="${i}" title="消す">×</button></div>`).join('');
   return `<div class="res"><div class="restitle">定数ダメージ・回復 <small>毎ターン攻撃のあとに上から順に</small></div>
     <div class="resrow">${auto('sand', 'すなあらし', '−')}${auto('grassy', 'グラスフィールド', '+')}</div>
-    <div class="resrow"><select data-act="reshold">${opt('', '回復の持ち物：なし', R.hold)}${opt('leftovers', 'たべのこし（1/16回復）', R.hold)}${opt('sludge', 'くろいヘドロ（どく1/16回復・他1/8ダメ）', R.hold)}${opt('sitrus', 'オボンのみ（半分以下で1/4回復）', R.hold)}</select><span class="rv">${holdV}</span></div>
+    <div class="resrow"><select data-act="reshold">${opt('', '回復の持ち物：なし', R.hold)}${opt('leftovers', 'たべのこし（1/16回復）', R.hold)}${opt('sludge', 'くろいヘドロ（どく1/16回復・他1/8ダメ）', R.hold)}</select><span class="rv">${holdV}</span></div>
     <div class="resrow"><label class="ck"><input type="checkbox" data-act="resck" data-k="seed" ${R.seed ? 'checked' : ''}>やどりぎのタネ <span class="rv">−${amt(1, 8)}</span></label>
       <select data-act="resst">${opt('', '状態異常：なし', R.status)}${opt('psn', 'どく（1/8）', R.status)}${opt('tox', 'もうどく（1/16ずつ増える）', R.status)}${opt('brn', 'やけど（1/16）', R.status)}</select><span class="rv">${stV}</span></div>
-    ${custom}<button class="resadd" data-act="resadd">＋ 定数を足す（16分の1など）</button></div>`;
+    ${custom}<button class="resadd" data-act="resadd">＋ 定数を足す（1/16・1/8・1/6 × n）</button></div>`;
 }
 function runOne(a) {
   const mv = D.moves[a.move];
@@ -703,7 +705,7 @@ function builderItem() {
     if (it === 'x11') return cat === 'S' ? 'ものしりメガネ' : 'ちからのハチマキ';
     return '';
   }
-  return ['とつげきチョッキ', 'ふうせん'].includes(it) ? it : '';
+  return ['とつげきチョッキ', 'ふうせん', 'オボンのみ'].includes(it) ? it : '';
 }
 function tbPayload() {
   const side = tbSide(), nn = natName(side.nat);
@@ -869,7 +871,7 @@ function frItem(name, role) {
     if (name === 'でんきだま') return 'でんきだま';
     return 'なし';
   }
-  if (name === 'とつげきチョッキ' || name === 'ふうせん') return name;
+  if (name === 'とつげきチョッキ' || name === 'ふうせん' || name === 'オボンのみ') return name;
   if (C.BERRIES[name]) return 'berry';
   return 'なし';  // 「その他の持ち物」は無くした（はたきおとすは技の下のチェックで決める）
 }
