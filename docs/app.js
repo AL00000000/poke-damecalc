@@ -470,7 +470,7 @@ function panelHtml(side, role, sk, title) {
   // 配分パネルの上：前回の設定を復元したときだけ「元に戻す」、その下に「構築ツールに登録」（本人の指示・2026-12-08）
   const undo = side.restoredAt ? `<button class="pundo" data-act="unrestore" data-role="${role}" title="前回の設定の復元をやめて、初期値（バトルデータベースの1位の配分・性格など）に戻す">↺ 元に戻す（前回の設定を使わない）</button>` : '';
   return `<div class="ptitle">${esc(title)}<br><b>${esc(sp.name)}</b></div>
-    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="toset" data-role="${role}" title="この配分・性格・特性・持ち物を型管理ツールの型にする。仮メモ（型(仮)1）もここで一緒に入る">型管理ツールに登録 ↗</button><button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、型(仮)1 に仮にメモする（型管理ツールに登録で入る）">調整意図としてメモ ✎</button></div><button class="fromreg" data-act="fromreg" data-role="${role}" title="構築ツールに登録済みのパーティー・型管理の型から、ポケモンを配分・性格・特性・持ち物・技ごと呼び出す">登録済みから呼び出す ↙</button>${pendHtml(side, role)}</div>${rows}
+    <div class="pacts">${undo}<div class="tbrow"><button class="tobuild" data-act="toset" data-mode="new" data-role="${role}" title="この配分・性格・特性・持ち物を型管理ツールに新しい型として足す（中身がまったく同じ型が既にあればそれを使う）。仮メモ（型(仮)1）もここで一緒に入る">新しい型として登録 ↗</button>${(() => { const lr = MEM.lastReg && MEM.lastReg[side.key]; return `<button class="tobuild" data-act="toset" data-mode="overwrite" data-role="${role}" ${lr ? '' : 'disabled'} title="${lr ? `直前に${lr.how}した型（${esc(lr.label)}）を今の配分・性格・特性・持ち物で上書きする。仮メモも足す` : 'このポケモンをまだ型管理に登録・呼び出ししていないので、上書きする型がない'}">更新 ↻</button>`; })()}<button class="tomemo" data-act="tomemo" data-role="${role}" title="今の計算結果を1行にして、型(仮)1 に仮にメモする（型管理ツールに登録で入る）">調整意図としてメモ ✎</button></div><button class="fromreg" data-act="fromreg" data-role="${role}" title="構築ツールに登録済みのパーティー・型管理の型から、ポケモンを配分・性格・特性・持ち物・技ごと呼び出す">登録済みから呼び出す ↙</button>${pendHtml(side, role)}</div>${rows}
     <div class="pfoot"><button class="nolimit ${state.noLimit ? 'on' : ''}" data-act="nolimit" title="合計66で止まるのを外す／戻す">${state.noLimit ? '上限なし（戻す）' : '66の上限を解除'}</button>
     <div class="ptotal ${total > 66 ? 'over' : ''}" data-total="${sk}">合計 ${total} / 66（残り ${66 - total}）</div></div>
     <div class="hbd" data-hbd="${sk}">${hbdHtml(side)}</div>${phHtml(side, role)}`;
@@ -825,7 +825,14 @@ function sendMemo(side, text, el, pre = '', cat = '') {
 function pendHtml(side, role) {
   const list = MEM.pend[side.key] || [];
   if (!list.length) return '';
-  return `<div class="pend"><div class="pendh">型(仮)1 の仮メモ ${list.length}件 <small>型管理ツールに登録で入る</small></div>${list.map((x, i) => `<div class="pendi">${x.cat ? `<b>${esc(x.cat)}</b>` : ''}<span>${esc(x.text)}</span><button data-act="penddel" data-role="${role}" data-i="${i}" title="この仮メモを消す">×</button></div>`).join('')}</div>`;
+  return `<div class="pend"><div class="pendh">型(仮)1 の仮メモ ${list.length}件 <small>「新しい型として登録」か「更新」で入る</small></div>${list.map((x, i) => `<div class="pendi">${x.cat ? `<b>${esc(x.cat)}</b>` : ''}<span>${esc(x.text)}</span><button data-act="penddel" data-role="${role}" data-i="${i}" title="この仮メモを消す">×</button></div>`).join('')}</div>`;
+}
+// 直前の登録（本人の依頼・2026-12-18「直前の登録を上書きするボタン、名前を更新」）：ポケモンごとに型のIDを覚えておく。
+// 「新しい型として登録」「更新」と、型管理の型を「登録済みから呼び出す」でしたときに入る
+MEM.lastReg = MEM.lastReg || {};
+function rememberReg(key, id, how, side) {
+  MEM.lastReg[key] = { id, how, label: `${ptText(side.pt)}・${natName(side.nat)}`, at: Date.now() };
+  localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
 }
 async function registerSet(role, el) {
   const side = sideOf(role), sp = SP[side.key], nn = natName(side.nat);
@@ -833,12 +840,15 @@ async function registerSet(role, el) {
   const moves = role === 'att' ? [...new Set(state.attacks.filter(a => a.side.key === side.key).map(a => a.move))].slice(0, 4) : [];
   const mon = { species: sp.name, points: { ...side.pt }, nature: nn === '補正なし' ? '' : nn, ability: side.ability, item: builderItem(), moves };
   const intents = MEM.pend[side.key] || [];
+  const mode = (el && el.dataset.mode) || 'new', lr = MEM.lastReg[side.key];
+  if (mode === 'overwrite' && !lr) { flashEnv([{ text: '上書きする型がありません（先に「新しい型として登録」してください）' }]); return; }
   try {
-    const r = await fetch(BUILDER + '/api/sets/register', { method: 'POST', body: JSON.stringify({ mon, intents }) });
+    const r = await fetch(BUILDER + '/api/sets/register', { method: 'POST', body: JSON.stringify({ mon, intents, mode, set_id: lr ? lr.id : '' }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error);
-    delete MEM.pend[side.key]; localStorage.setItem(MEM_STORE, JSON.stringify(MEM));
-    flashEnv([{ text: `型管理ツールに${sp.name}を${j.new ? '新しい型として登録' : '同じ配分・性格の型に登録'}しました${intents.length ? `（仮メモ${intents.length}件を調整意図に入れました）` : ''}` }]);
+    delete MEM.pend[side.key];
+    rememberReg(side.key, j.id, mode === 'overwrite' ? '更新' : '登録', side);
+    flashEnv([{ text: `型管理ツールの${sp.name}を${mode === 'overwrite' ? '直前の型に上書きしました' : j.new ? '新しい型として登録しました' : 'まったく同じ型が既にあったので、それに登録しました'}${intents.length ? `（仮メモ${intents.length}件を調整意図に入れました）` : ''}` }]);
     renderPanels();
   } catch (e) {
     flashEnv([{ text: e.message && !/fetch/i.test(e.message) ? `登録できませんでした: ${e.message}` : '構築ツールのサーバーが起動していないので登録できませんでした（仮メモは残しています）' }]);
@@ -917,6 +927,7 @@ function frApply(x) {
     snapshot(state.def, 'def');
     state.def = side;
   }
+  if (x.id && FR.tab === 'sets') rememberReg(key, x.id, '呼び出し', side);   // 型を呼び出したら、その型が「更新」の相手になる
   closeModal(); render();
   const keep = x.item && side.item === 'なし' ? `（持ち物 ${x.item} は計算に効かないので外しました）` : '';
   flashEnv([{ text: `${sp.name}を${role === 'att' ? '攻撃側' : '防御側'}に呼び出しました：${ptText(side.pt)}・${natName(side.nat)}・${side.ability}${keep}` }]);
