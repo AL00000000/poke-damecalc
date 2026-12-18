@@ -675,6 +675,7 @@ function openDetail() {
 let modalRender = null;
 // anchor = {x, y}（クリックした位置）を渡すと、窓の中の最初の候補（使用率1位の技）がその位置に来るように窓を置く（本人の指示・2026-12-08）
 function openModal(title, fn, searchable = true, anchor = null) {
+  if (innerWidth <= 760) anchor = null;   // スマホでは押した位置に置かず、画面いっぱいの窓で出す（2026-12-19）
   const sheet = document.querySelector('#modal .sheet');
   sheet.classList.toggle('anchored', !!anchor);
   sheet.style.left = sheet.style.top = sheet.style.maxHeight = '';

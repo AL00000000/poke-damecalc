@@ -404,3 +404,56 @@ select.flash { animation: envflash 1.4s ease-out 2; }
 .tile .pinmk { position: absolute; right: 2px; top: 0; font-size: 11px; }
 .pinhint { font-weight: 400; color: #9ca3af; font-size: 11px; margin-left: 8px; }
 .tobuild:disabled { opacity: .4; cursor: default; background: #fff; color: #1f6feb; }
+
+/* ---- スマホ（幅760px以下）（本人の依頼・2026-12-19「ダメージ計算ツールをスマホ用にUIデザイン対応して」）
+   1列に並べる：上に固定の結果 → 天候・フィールド → 攻撃側 → 防御側 → 攻撃側の配分 → 防御側の配分 */
+@media (max-width: 760px) {
+  body { font-size: 14px; -webkit-text-size-adjust: 100%; }
+  .top { flex-wrap: wrap; gap: 2px 8px; padding: 8px 12px; }
+  .brand { font-size: 16px; }
+  .meta { font-size: 11px; }
+  main { padding: 6px 8px; }
+  /* 上の段：結果を幅いっぱい・その下に天候/フィールド/リセットを1行 */
+  .env { flex-wrap: wrap; gap: 6px; padding: 6px 0; margin-bottom: 8px; }
+  .env .result { order: -1; flex: 1 1 100%; max-width: none; min-height: 0; padding: 8px 12px 10px; }
+  .result .bar { height: 12px; }
+  .result .rline { margin-top: 6px; gap: 4px 8px; }
+  .result .rline .dmg { font-size: 20px; }
+  .result .rline .ko { font-size: 15px; }
+  .result .more { right: 10px; bottom: 8px; font-size: 12px; }
+  .envsel { flex: 1; min-width: 0; }
+  .envrow { gap: 6px; }
+  .envrow select { flex: 1; min-width: 0; padding: 5px 6px; }
+  .envnote { position: absolute; max-width: none; }
+  #reset { padding: 5px 8px; font-size: 12px; align-self: flex-start; }
+  /* 並びは1列 */
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .layout .cards { grid-column: auto; grid-row: auto; order: 0; }
+  .layout .patt { order: 1; }
+  .layout .pdef { order: 2; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .card { padding: 10px; min-width: 0; }
+  .pstats { position: static; padding: 10px; }
+  .def { position: static; }
+  .swap { margin: 0 auto; }
+  /* ポケモンの頭 */
+  .mon { grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
+  .mon img, .mon .noimg { width: 52px; height: 52px; }
+  .pickbtn { min-height: 40px; padding: 7px 10px; }
+  .mline { grid-template-columns: 1.3fr 1.2fr 1fr; gap: 4px; font-size: 12px; }
+  /* 配分パネルの1行：能力・実数値・pt・スライダー・ボタン4つ・性格↑↓ */
+  .prow { grid-template-columns: 14px 30px 18px minmax(0, 1fr) auto auto; gap: 4px; }
+  .ppm button { width: 26px; height: 28px; }
+  .pn .nb { line-height: 26px; padding: 0 6px; }
+  /* 指で押しやすく */
+  .slider { grid-template-columns: 30px 30px minmax(0, 1fr) 30px 30px; gap: 6px; }
+  .slider button, .rank button { width: 30px; height: 30px; }
+  label.ck { margin-right: 10px; min-height: 28px; }
+  /* 選択の窓は画面いっぱい（押した位置には置かない） */
+  .modal { place-items: end center; }
+  .sheet, .sheet.anchored { position: static; width: 100%; height: 88vh; max-height: none; border-radius: 12px 12px 0 0; }
+  .sheet-head { padding: 8px 10px; gap: 6px; }
+  .sheet-body { padding: 8px 10px; }
+  /* 入力欄を押したときに iPhone が勝手に拡大しないよう 16px */
+  input[type=search], input[type=number], input[type=text], select, textarea { font-size: 16px; }
+}
