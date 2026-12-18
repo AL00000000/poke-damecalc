@@ -809,9 +809,9 @@ async function toMemo(role, el) {
   const side = role === 'att' ? atk().side : state.def;
   const text = memoLine(role);
   if (!text) { flashEnv([{ text: 'ダメージが出ない計算なのでメモしませんでした' }]); return; }
-  // 欄：攻撃側＝物理ならA・特殊ならC、防御側＝物理ならHB・特殊ならHD（本人の依頼・2026-12-08「A- HB C- HD- S」）
+  // 欄：攻撃側＝物理ならA・特殊ならC、防御側＝物理ならB・特殊ならD（2026-12-10 に構築ツールの雛形 H-〜S- に揃えた。前は HB/HD）
   const sp = D.moves[atk().move]?.cat === 'S';
-  return sendMemo(side, text, el, '', role === 'att' ? (sp ? 'C' : 'A') : (sp ? 'HD' : 'HB'));
+  return sendMemo(side, text, el, '', role === 'att' ? (sp ? 'C' : 'A') : (sp ? 'D' : 'B'));
 }
 // 調整意図のメモは、すぐ送らずに「型(仮)1」として手元に貯める（本人の指示・2026-12-08）。「型管理ツールに登録」で型に入れる
 function sendMemo(side, text, el, pre = '', cat = '') {
